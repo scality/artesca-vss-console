@@ -55,7 +55,7 @@ vi.mock("@/lib/reconcile/prompt-seed", () => ({ seedDefaultPromptSet: async () =
 // laptop's current kube context. Tests that care inject `boxMode` instead.
 vi.mock("@/lib/box-mode", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/box-mode")>()),
-  getBoxMode: vi.fn(async () => ({ mode: "vss", pinned: false, updatedAt: null, source: "absent", reason: null })),
+  getBoxMode: vi.fn(async () => ({ mode: "vss", updatedAt: null, source: "absent", reason: null })),
 }));
 
 describe("startReconcileLoop periodic gating", () => {

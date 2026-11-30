@@ -33,7 +33,7 @@ import { auditLog } from "@/lib/helpers/audit";
 import { resetBoxModeCache } from "@/lib/box-mode";
 import { POST } from "@/app/api/restart/[component]/route";
 
-const LLM = { data: { mode: "llm", pinned: "false", updatedAt: "2026-10-01T10:40:29.227Z" } };
+const LLM = { data: { mode: "llm", updatedAt: "2026-10-01T10:40:29.227Z" } };
 const VSS = { data: { mode: "vss", updatedAt: "2026-10-01T07:36:10Z" } };
 
 function post(component: string) {

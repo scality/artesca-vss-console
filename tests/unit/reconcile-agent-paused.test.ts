@@ -23,8 +23,8 @@ vi.mock("@/lib/reconcile/cluster-adapter", () => ({
 
 import { runReconcileAgentOnce } from "@/lib/reconcile-agent";
 
-const LLM: BoxMode = { mode: "llm", pinned: false, updatedAt: "2026-10-01T10:40:29.227Z", source: "configmap", reason: null };
-const VSS: BoxMode = { mode: "vss", pinned: false, updatedAt: null, source: "absent", reason: "no record" };
+const LLM: BoxMode = { mode: "llm", updatedAt: "2026-10-01T10:40:29.227Z", source: "configmap", reason: null };
+const VSS: BoxMode = { mode: "vss", updatedAt: null, source: "absent", reason: "no record" };
 
 const REFS = {
   prompt: { ns: "vss-alerts", deployment: "vss-rtvi-vlm", promptKey: "VLM_SYSTEM_PROMPT" },

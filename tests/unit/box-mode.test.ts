@@ -22,15 +22,14 @@ import {
 const LLM_RECORD = {
   data: {
     mode: "llm",
-    pinned: "true",
     updatedAt: "2026-10-01T10:40:29.227Z",
     updatedBy: "operator@example.com",
     lastOutcome: "healthy",
   },
 };
 
-/** The record as the switch first writes it, before any pin key existed. */
-const VSS_RECORD_NO_PIN = { data: { mode: "vss", updatedAt: "", lastOutcome: "" } };
+/** A record with empty fields beside the mode. */
+const VSS_RECORD = { data: { mode: "vss", updatedAt: "", lastOutcome: "" } };
 
 const apiError = (code: number) => Object.assign(new Error(`HTTP-Code: ${code}`), { code });
 const reader = (impl: ConfigMapReader) => vi.fn(impl);
@@ -38,12 +37,11 @@ const reader = (impl: ConfigMapReader) => vi.fn(impl);
 beforeEach(() => resetBoxModeCache());
 
 describe("readBoxMode — the record", () => {
-  it("present: reads mode, pinned and updatedAt from the ConfigMap", async () => {
+  it("present: reads mode and updatedAt from the ConfigMap", async () => {
     const read = reader(async () => LLM_RECORD);
     const m = await readBoxMode({ reader: read });
     expect(m).toEqual({
       mode: "llm",
-      pinned: true,
       updatedAt: "2026-10-01T10:40:29.227Z",
       source: "configmap",
       reason: null,
@@ -51,9 +49,16 @@ describe("readBoxMode — the record", () => {
     expect(read).toHaveBeenCalledWith("ai-factory", "gpu-mode");
   });
 
-  it("present: a record without `pinned` reads as unpinned, an empty updatedAt as null", async () => {
-    const m = await readBoxMode({ reader: async () => VSS_RECORD_NO_PIN });
-    expect(m).toEqual({ mode: "vss", pinned: false, updatedAt: null, source: "configmap", reason: null });
+  it("present: an empty updatedAt reads as null", async () => {
+    const m = await readBoxMode({ reader: async () => VSS_RECORD });
+    expect(m).toEqual({ mode: "vss", updatedAt: null, source: "configmap", reason: null });
+  });
+
+  it("present: keys the record still carries beside mode (a stale pin among them) are ignored", async () => {
+    const m = await readBoxMode({
+      reader: async () => ({ data: { mode: "vss", pinned: "true", pinnedBy: "gpu-mode.sh", updatedAt: "" } }),
+    });
+    expect(m).toEqual({ mode: "vss", updatedAt: null, source: "configmap", reason: null });
   });
 
   it("absent: a 404 (no namespace or no ConfigMap) is vss, source absent", async () => {
@@ -64,7 +69,6 @@ describe("readBoxMode — the record", () => {
     });
     expect(m.mode).toBe("vss");
     expect(m.source).toBe("absent");
-    expect(m.pinned).toBe(false);
     expect(m.reason).toMatch(/not found/);
   });
 
@@ -82,13 +86,13 @@ describe("readBoxMode — the record", () => {
   it.each([
     ["no data", {}],
     ["data is not an object", { data: "mode=llm" }],
-    ["no mode key", { data: { pinned: "true" } }],
+    ["no mode key", { data: { updatedAt: "2026-10-01T10:40:29.227Z" } }],
     ["empty mode", { data: { mode: "  " } }],
     ["mode not a string", { data: { mode: 1 } }],
     ["mode not a mode name", { data: { mode: "llm; rm -rf /" } }],
   ])("malformed (%s): vss, source error, reason says malformed", async (_label, cm) => {
     const m = await readBoxMode({ reader: async () => cm });
-    expect(m).toMatchObject({ mode: "vss", pinned: false, updatedAt: null, source: "error" });
+    expect(m).toMatchObject({ mode: "vss", updatedAt: null, source: "error" });
     expect(m.reason).toMatch(/^malformed: /);
   });
 
@@ -140,7 +144,7 @@ describe("getBoxMode — cached", () => {
     resetBoxModeCache({ reader: async () => record });
     let t = 0;
     expect((await getBoxMode(() => t)).mode).toBe("llm");
-    record = VSS_RECORD_NO_PIN;
+    record = VSS_RECORD;
     t += BOX_MODE_TTL_MS + 1;
     expect((await getBoxMode(() => t)).mode).toBe("vss");
   });
@@ -166,11 +170,10 @@ describe("assertWorkloadWritable — the write guard", () => {
     expect(err.status).toBe(409);
     expect(err.message).toMatch(/^VSS paused — the box is running the LLM \(AI Factory\)\./);
     expect(err.message).toContain("deployment/vss-base/vss-rtvi-vlm");
-    expect(err.message).toContain("pinned");
   });
 
   it("allows the same workload in vss mode, and when there is no record", async () => {
-    resetBoxModeCache({ reader: async () => VSS_RECORD_NO_PIN });
+    resetBoxModeCache({ reader: async () => VSS_RECORD });
     await expect(assertWorkloadWritable("Deployment", "vss-base", "vss-rtvi-vlm")).resolves.toBeUndefined();
     resetBoxModeCache({
       reader: async () => {
@@ -199,13 +202,13 @@ describe("boxPausedResponse — the routes' 409", () => {
     const body = await res!.json();
     expect(body.paused).toBe(true);
     expect(body.error).toMatch(/^VSS paused — the box is running the LLM \(AI Factory\)/);
-    expect(body.boxMode).toMatchObject({ mode: "llm", pinned: true, source: "configmap" });
+    expect(body.boxMode).toMatchObject({ mode: "llm", source: "configmap" });
     expect(body.workloads).toEqual([{ kind: "StatefulSet", namespace: "vss-base", name: "vss-vios-streamprocessing" }]);
     expect(body.aiFactoryUrl).toBeNull(); // AI_FACTORY_URL unset: no link to offer
   });
 
   it("is null in vss mode, and null for workloads the switch does not own", async () => {
-    resetBoxModeCache({ reader: async () => VSS_RECORD_NO_PIN });
+    resetBoxModeCache({ reader: async () => VSS_RECORD });
     expect(await boxPausedResponse([{ kind: "Deployment", namespace: "vss-base", name: "vss-rtvi-vlm" }])).toBeNull();
     resetBoxModeCache({ reader: async () => LLM_RECORD });
     expect(await boxPausedResponse([{ kind: "Deployment", namespace: "vss-base", name: "alert-worker" }])).toBeNull();

@@ -34,7 +34,7 @@ vi.mock("@kubernetes/client-node", () => {
 import { rolloutRestart, scaleDeployment } from "@/lib/k8s";
 import { resetBoxModeCache, BoxPausedError } from "@/lib/box-mode";
 
-const LLM = { data: { mode: "llm", pinned: "false", updatedAt: "2026-10-01T10:40:29.227Z" } };
+const LLM = { data: { mode: "llm", updatedAt: "2026-10-01T10:40:29.227Z" } };
 
 beforeEach(() => {
   patchDeployment.mockClear();

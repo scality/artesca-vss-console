@@ -47,7 +47,7 @@ export async function runReconcileAgentOnce(deps: RunReconcileAgentDeps): Promis
   const pausedReason = async (): Promise<string | null> => {
     box ??= (deps.boxMode ?? (() => getBoxMode()))().then(
       (m) => {
-        if (isBoxPaused(m)) deps.log.info(reconcilePausedLine(m), { mode: m.mode, pinned: m.pinned });
+        if (isBoxPaused(m)) deps.log.info(reconcilePausedLine(m), { mode: m.mode });
         return m;
       },
       () => null,

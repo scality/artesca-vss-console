@@ -12,7 +12,7 @@ import { Nav } from "@/components/Nav";
 import { BoxModeBanner } from "@/components/BoxModeBanner";
 import { BoxModeProvider } from "@/components/BoxModeProvider";
 
-const PAUSED: BoxMode = { mode: "llm", pinned: false, updatedAt: null, source: "configmap", reason: null };
+const PAUSED: BoxMode = { mode: "llm", updatedAt: null, source: "configmap", reason: null };
 const SET = "http://ai-factory.example:4090";
 
 const nav = (url: string | null) =>

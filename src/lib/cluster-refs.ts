@@ -518,7 +518,7 @@ const KVCACHE = {
 // A box can run a second app, the AI Factory, that switches the whole box
 // between two GPU profiles: `vss` (this console's world) and `llm` (the VSS GPU
 // workloads scaled to 0, vLLM serving). The switch records the active profile
-// in one ConfigMap — key `mode`, plus `pinned` and `updatedAt` — and is the only
+// in one ConfigMap — key `mode`, plus `updatedAt` — and is the only
 // writer of it. The console reads it (src/lib/box-mode.ts) and, while the mode
 // is not `vss`, refuses to write the workloads the switch scales, because a
 // console restart or env patch on a workload the switch parked is drift the

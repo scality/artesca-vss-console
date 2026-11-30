@@ -6,8 +6,8 @@
 // cluster; the server-side reader is covered by tests/unit/box-mode.test.ts.
 import { test, expect, type Page } from "@playwright/test";
 
-const LLM = { mode: "llm", pinned: true, updatedAt: "2026-10-01T10:40:29.227Z", source: "configmap", reason: null };
-const VSS = { mode: "vss", pinned: false, updatedAt: null, source: "absent", reason: "ConfigMap ai-factory/gpu-mode not found" };
+const LLM = { mode: "llm", updatedAt: "2026-10-01T10:40:29.227Z", source: "configmap", reason: null };
+const VSS = { mode: "vss", updatedAt: null, source: "absent", reason: "ConfigMap ai-factory/gpu-mode not found" };
 
 async function stubBoxMode(page: Page, body: object) {
   await page.route("**/api/box-mode", (route) =>
@@ -30,7 +30,7 @@ test.describe("box GPU mode (AI Factory)", () => {
     const banner = page.getByTestId("box-mode-banner");
     await expect(banner).toBeVisible({ timeout: 20_000 });
     await expect(banner).toContainText("VSS paused — the box is running the LLM (AI Factory)");
-    await expect(banner).toContainText("pinned");
+    await expect(banner).toContainText("mode llm");
     const link = banner.getByRole("link", { name: /Open the AI Factory/ });
     await expect(link).toHaveAttribute("href", "http://localhost:4090");
     await expect(link).toHaveAttribute("target", "_blank");

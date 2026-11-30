@@ -14,6 +14,6 @@ export async function GET() {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const { mode, pinned, updatedAt, source, reason } = await getBoxMode();
-  return NextResponse.json({ mode, pinned, updatedAt, source, reason });
+  const { mode, updatedAt, source, reason } = await getBoxMode();
+  return NextResponse.json({ mode, updatedAt, source, reason });
 }

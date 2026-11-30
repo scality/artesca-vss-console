@@ -5,7 +5,7 @@
 // box between two profiles: `vss` (this console's world) and `llm` (the VSS GPU
 // workloads scaled to 0, vLLM on the GPUs). It records the active profile in
 // one ConfigMap (CLUSTER.aiFactory: `ai-factory/gpu-mode`, keys `mode`,
-// `pinned`, `updatedAt`, …) and is that record's only writer.
+// `updatedAt`, …) and is that record's only writer.
 //
 // While the mode is not `vss`, the console must not write the workloads the
 // switch scales — a rollout restart or an env patch on a parked workload is
@@ -63,7 +63,6 @@ const MODE_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 const fallback = (source: "absent" | "error", reason: string): BoxMode => ({
   mode: DEFAULT_BOX_MODE,
-  pinned: false,
   updatedAt: null,
   source,
   reason,
@@ -87,7 +86,7 @@ export function parseModeRecord(cm: unknown, ref = "ai-factory/gpu-mode"): BoxMo
     return fallback("error", `malformed: ConfigMap ${ref} 'mode' is ${JSON.stringify(d.mode.slice(0, 40))}, not a mode name`);
   }
   const updatedAt = typeof d.updatedAt === "string" && d.updatedAt.trim() ? d.updatedAt.trim() : null;
-  return { mode, pinned: d.pinned === "true", updatedAt, source: "configmap", reason: null };
+  return { mode, updatedAt, source: "configmap", reason: null };
 }
 
 /** Map a failed read to a mode. Pure. 404 is a box without the AI Factory
@@ -140,7 +139,6 @@ function noteTransition(m: BoxMode): void {
     log.warn(`box mode unreadable — assuming ${m.mode}`, { reason: m.reason });
   } else if (isBoxPaused(m)) {
     log.info(`box mode ${m.mode} — writes to the AI Factory's GPU workloads paused`, {
-      pinned: m.pinned,
       updatedAt: m.updatedAt,
     });
   } else {
@@ -230,8 +228,7 @@ export class BoxPausedError extends Error {
     const one = workloads.length === 1;
     super(
       `${pausedHeadline(boxMode.mode)}. ${names} ${one ? "is" : "are"} scaled by the AI Factory GPU switch, ` +
-        `so the console does not write ${one ? "it" : "them"} until the box is back in 'vss' mode` +
-        `${boxMode.pinned ? " (the box is pinned to this mode)" : ""}.`,
+        `so the console does not write ${one ? "it" : "them"} until the box is back in 'vss' mode.`,
     );
     this.name = "BoxPausedError";
   }

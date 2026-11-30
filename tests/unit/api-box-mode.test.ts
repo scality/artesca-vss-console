@@ -12,7 +12,7 @@ beforeEach(() => {
 });
 
 describe("GET /api/box-mode", () => {
-  it("returns exactly { mode, pinned, updatedAt, source, reason }", async () => {
+  it("returns exactly { mode, updatedAt, source, reason }", async () => {
     resetBoxModeCache({
       reader: async () => ({ data: { mode: "llm", pinned: "true", updatedAt: "2026-10-01T10:40:29.227Z", lastMessage: "llm healthy" } }),
     });
@@ -20,7 +20,6 @@ describe("GET /api/box-mode", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       mode: "llm",
-      pinned: true,
       updatedAt: "2026-10-01T10:40:29.227Z",
       source: "configmap",
       reason: null,
@@ -34,7 +33,7 @@ describe("GET /api/box-mode", () => {
       },
     });
     const body = await (await GET()).json();
-    expect(body).toMatchObject({ mode: "vss", pinned: false, updatedAt: null, source: "error" });
+    expect(body).toMatchObject({ mode: "vss", updatedAt: null, source: "error" });
     expect(body.reason).toMatch(/^forbidden: /);
   });
 

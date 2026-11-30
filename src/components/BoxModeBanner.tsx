@@ -25,13 +25,7 @@ export function BoxModeBanner({
   const headline = pausedHeadline(boxMode.mode);
   const since = boxMode.updatedAt ? new Date(boxMode.updatedAt) : null;
   const sinceText = since && !Number.isNaN(since.getTime()) ? since.toLocaleString() : null;
-  const detail = [
-    `mode ${boxMode.mode}`,
-    boxMode.pinned ? "pinned" : null,
-    sinceText ? `since ${sinceText}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const detail = [`mode ${boxMode.mode}`, sinceText ? `since ${sinceText}` : null].filter(Boolean).join(" · ");
 
   if (kiosk) {
     return (

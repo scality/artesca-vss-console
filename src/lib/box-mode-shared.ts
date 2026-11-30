@@ -14,8 +14,6 @@ export interface BoxMode {
   /** `vss` is the console's own world; any other value pauses the console's
    *  writes to the workloads the GPU switch scales. */
   mode: string;
-  /** The switch refuses to move away from a pinned mode. */
-  pinned: boolean;
   /** When the switch last wrote the record (ISO string), if it says. */
   updatedAt: string | null;
   source: BoxModeSource;
