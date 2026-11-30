@@ -217,6 +217,7 @@ All under `src/app/api/*`. JSON in + out except SSE streams.
 | GET | `/api/evidence` | Sealed evidence objects in the Object-Lock bucket, with retention/mode metadata |
 | GET | `/api/agent-config` | Live vss-agent prompt + LLM wiring + active provider + a `{LLM_BASE_URL}/v1/models` reachability probe |
 | GET | `/api/tts/voices` | On-box Magpie TTS availability + EN-US voice list (`{available:false}` when the NIM is down) |
+| GET | `/api/vss-status` | Whether VSS is running, cached 5 s: `{state: "running"\|"llm"\|"starting"\|"unknown", mode, message, workloads}` — the box mode plus the readiness of the VLM Deployment and the VST recorder ([`vss-status.ts`](../src/lib/vss-status.ts)). `/cameras`, `/topology` and `/incidents` gate their live state on it |
 | GET | `/api/box-mode` | The box's GPU mode from the AI Factory's ConfigMap `ai-factory/gpu-mode`, cached 10 s: `{mode, updatedAt, source: "configmap"\|"absent"\|"error", reason}`. No record, or one the console cannot read, is `mode: "vss"` |
 
 ### Write

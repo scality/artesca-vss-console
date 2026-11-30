@@ -112,9 +112,9 @@ What `01-rbac.yaml` and the workload example actually grant:
 
 | Role | Scope | Verbs | Resources |
 | --- | --- | --- | --- |
-| `console-reader` | Cluster | get, list, watch | pods, pods/log, configmaps, services, events, namespaces, nodes |
-| `console-reader` | Cluster | get, list, watch | deployments, statefulsets (`apps`) |
-| `console-reader` | Cluster | get, list | nodes (`metrics.k8s.io`) |
+| `console-reader` | Cluster | get, list | pods, pods/log, configmaps, events, namespaces, nodes |
+| `console-reader` | Cluster | get, list | deployments (`apps`) |
+| `console-reader` | Cluster | get | statefulsets (`apps`) — **`vss-vios-streamprocessing` only**, the VST recorder whose readiness says whether VSS runs |
 | `console-secrets` | ns `console` | get, patch | secrets — **`console-auth`, `console-ssh` only** |
 | `console-writer` | each workload ns | create, patch | configmaps |
 | `console-writer` | each workload ns | patch | deployments, statefulsets (`apps`) |

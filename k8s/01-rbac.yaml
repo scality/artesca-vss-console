@@ -28,6 +28,17 @@ rules:
 - apiGroups: ["apps"]
   resources: ["deployments"]
   verbs: ["get", "list"]
+# The VST recorder's readiness, one of the two workloads that say whether VSS is
+# running (src/lib/vss-status.ts — /cameras, /topology and /incidents gate their
+# live state on it). `get` by name only: no other StatefulSet is read. The name
+# is CLUSTER.vst.streamProcessingDeployment, the Helm chart's; a chart that names
+# it otherwise needs the name here too, or the read 403s and those pages show
+# "VSS state unknown". The VLM Deployment, and the legacy layout's recorder
+# (Deployment streamprocessing-ms), are covered by the rule above.
+- apiGroups: ["apps"]
+  resources: ["statefulsets"]
+  resourceNames: ["vss-vios-streamprocessing"]
+  verbs: ["get"]
 # Four things are deliberately absent, each because nothing in src/ calls it:
 #
 #   services              no Service is ever read — no readNamespacedService,
@@ -36,8 +47,8 @@ rules:
 #                         (the DCGM ServiceMonitor) and the /diagnostics
 #                         nvidia-smi test runs over SSH to the node.
 #   watch                 the console polls. No informer, no `new Watch(`.
-#   statefulsets          never read. The one statefulset call is a patch, which
-#                         belongs to console-writer, not here.
+#   statefulsets (all)    read only by name, above. The one statefulset write is
+#                         a patch, which belongs to console-writer, not here.
 #
 # A finer split is possible — `pods/log` and `configmaps` are only ever `get`,
 # and `events`/`namespaces` only ever `list` — but get-vs-list per resource buys
