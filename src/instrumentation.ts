@@ -56,6 +56,15 @@ export async function register() {
   if (instance) {
     const { startReconcileLoop } = await import("@/lib/reconcile-agent");
     await startReconcileLoop({ periodic: !reconcileLoopDisabled });
+    // Pull mode for external sources. Here, in the console pod, because the
+    // events land in this pod's SQLite file; /cameras/sources shows its state.
+    const { startSourcePoller } = await import("@/lib/source-poll");
+    startSourcePoller(instance);
+    // Multi-camera scenarios: one judgement per till purchase, from the same
+    // SQLite event log; the console pod is a single replica, so it runs once.
+    const { startPurchaseRunner } = await import("@/lib/purchase-runner");
+    const { listSourceEvents } = await import("@/lib/source-events");
+    startPurchaseRunner(instance, (sourceId) => listSourceEvents(sourceId, { limit: 5000 }).events);
   }
 }
 

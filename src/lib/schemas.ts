@@ -4,6 +4,7 @@
 
 import { z } from "zod";
 import { BUCKET_TOTALS_STATES } from "@/lib/storage/bucket-scan";
+import { ScenarioMultiFields } from "@/lib/purchase-judge";
 
 export const HealthSchema = z.enum(["ok", "warn", "fail", "unknown"]);
 
@@ -27,6 +28,7 @@ export const FeedSchema = z.object({
   replayReady: z.boolean(),
   vstRecording: z.boolean().optional(),
   vstIngesting: z.boolean().optional(),
+  vlmFromRecording: z.boolean().optional(),
   vstRecoveryState: z.enum(["recovering", "degraded"]).optional(),
   bitrateMbps: z.number().positive().optional(),
   fps: z.number().positive().optional(),
@@ -66,6 +68,8 @@ export const ScenarioSchema = z.object({
   keywords: z.array(z.string()),
   enabled: z.boolean(),
   cooldownSeconds: z.number().int().nonnegative().optional(),
+  // Multi-camera mode: one incident per purchase (purchase-judge.ts).
+  ...ScenarioMultiFields,
   // Optional: seal this scenario's incident clips into ARTESCA Object Lock (WORM).
   immutable: z
     .object({

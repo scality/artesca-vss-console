@@ -2,6 +2,7 @@
 // Data model as defined in docs/console-design.md — verbatim interface definitions.
 
 import type { BucketTotalsState } from "@/lib/storage/bucket-scan";
+import type { ScenarioMulti } from "@/lib/purchase-judge";
 
 export type Health = "ok" | "warn" | "fail" | "unknown";
 
@@ -53,6 +54,9 @@ export interface Feed {
    *  the VLM is analyzing this stream and emitting incidents. undefined =
    *  unknown (alert-bridge unreachable). */
   vstIngesting?: boolean;
+  /** A multi-camera scenario judges this camera from the recording of each purchase:
+   *  the VLM analyzes it after a purchase, without a live rule. */
+  vlmFromRecording?: boolean;
   /** Guarded auto-heal state from the recording-recovery reconcile pass:
    *  "recovering" = a re-arm has been attempted and the sensor hasn't yet
    *  been given up on; "degraded" = re-arm attempts exhausted, still not
@@ -82,7 +86,7 @@ export interface DemoProfile {
   nimModel: "cosmos-reason2-8b" | "cosmos-reason1-7b" | string;
 }
 
-export interface Scenario {
+export interface Scenario extends ScenarioMulti {
   id: string;
   name: string;
   description?: string;

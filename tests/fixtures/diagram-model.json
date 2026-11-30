@@ -13,6 +13,7 @@
       "/about",
       "/agent",
       "/cameras",
+      "/cameras/sources",
       "/diagnostics",
       "/evidence",
       "/logs",
@@ -35,17 +36,17 @@
       "/storage",
       "/topology"
     ],
-    "apiRoutes": 71,
-    "mutatingCount": 34,
-    "guardedCount": 18,
+    "apiRoutes": 77,
+    "mutatingCount": 40,
+    "guardedCount": 23,
     "backendCounts": {
-      "k8s": 33,
+      "k8s": 42,
       "ssh": 2,
       "s3": 15,
       "kafka": 6,
       "redis": 1,
-      "config-store": 13,
-      "helpers/gcs-config": 17
+      "config-store": 21,
+      "helpers/gcs-config": 25
     },
     "configStoreKeys": [
       "defaultKind",
@@ -57,7 +58,8 @@
       "writes"
     ],
     "guardExempt": [
-      "/api/settings/kiosk"
+      "/api/settings/kiosk",
+      "/api/sources/[id]/events"
     ],
     "orphaned": []
   },

@@ -6,6 +6,7 @@ import { Shell } from "@/components/Shell";
 import { VssGate } from "@/components/VssGate";
 import { CameraTable } from "@/components/cameras/CameraTable";
 import { CameraConfigList } from "@/components/cameras/CameraConfigList";
+import { CamerasSubnav } from "@/components/cameras/CamerasSubnav";
 
 // Per-camera status (REC, VLM, PERSISTED, the chain diagnosis) is true only
 // while VSS runs. Otherwise the page shows the VSS state and the stored camera
@@ -16,7 +17,8 @@ export default function CamerasPage() {
 
   return (
     <Shell>
-      <div className="max-w-6xl mx-auto">
+      <div className="max-w-6xl mx-auto space-y-4">
+        <CamerasSubnav />
         <VssGate
           subject="Live camera status"
           resetKeys={[["cameras"], ["camera-chain"]]}
