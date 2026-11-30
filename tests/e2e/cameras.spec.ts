@@ -13,8 +13,19 @@ function stubAuth(page: Page) {
   );
 }
 
-async function stubCamerasApis(page: Page, cameras = camerasFixture) {
+async function stubVssStatus(page: Page, body: object) {
+  await page.route("/api/vss-status", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) })
+  );
+}
+
+// The live table renders only while VSS runs (src/components/VssGate.tsx); with
+// no cluster behind the test server the real answer is "unknown".
+const VSS_RUNNING = { state: "running", mode: "vss", message: "VSS is running", workloads: [] };
+
+async function stubCamerasApis(page: Page, cameras = camerasFixture, vss: object = VSS_RUNNING) {
   await stubAuth(page);
+  await stubVssStatus(page, vss);
   await page.route("/api/cameras", async (route) => {
     if (route.request().method() === "GET") {
       // CameraTable expects { cameras: [...], eip: string }
@@ -31,6 +42,25 @@ async function stubCamerasApis(page: Page, cameras = camerasFixture) {
     });
   });
 }
+
+test.describe("cameras page — while VSS is not running", () => {
+  test("llm: the pause notice and the configuration, without live status or actions", async ({ page }) => {
+    await stubCamerasApis(page, camerasFixture, {
+      state: "llm",
+      mode: "llm",
+      message: "VSS paused — the box is running the LLM (AI Factory)",
+      workloads: [],
+    });
+    await page.goto("/cameras");
+    const notice = page.getByTestId("vss-gate-notice");
+    await expect(notice).toBeVisible({ timeout: 8_000 });
+    await expect(notice).toHaveAttribute("data-state", "llm");
+    const config = page.getByTestId("camera-config-list");
+    await expect(config.locator("text=checkout-1")).toBeVisible({ timeout: 8_000 });
+    await expect(page.getByRole("button", { name: /Add Camera/ })).toHaveCount(0);
+    await expect(page.locator("text=NOT RECORDING")).toHaveCount(0);
+  });
+});
 
 test.describe("cameras page — Phase 2 (read)", () => {
   test("table renders all camera rows from fixture", async ({ page }) => {
@@ -68,6 +98,7 @@ test.describe("cameras page — Phase 2 (read)", () => {
 
   test("empty cameras list shows an empty state message", async ({ page }) => {
     await stubAuth(page);
+    await stubVssStatus(page, VSS_RUNNING);
     await page.route("/api/cameras", (route) =>
       route.fulfill({
         status: 200,
@@ -183,6 +214,7 @@ test.describe("cameras page — Phase 5 (add camera)", () => {
 
     let postCalled = false;
     await stubAuth(page);
+    await stubVssStatus(page, VSS_RUNNING);
     await page.route("/api/cameras", async (route) => {
       if (route.request().method() === "POST") {
         postCalled = true;

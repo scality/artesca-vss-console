@@ -14,8 +14,21 @@ function stubAuth(page: Page) {
   );
 }
 
+// The page renders its live view only while VSS runs (src/components/VssGate.tsx);
+// with no cluster behind the test server the real answer is "unknown".
+async function stubVssRunning(page: Page) {
+  await page.route("/api/vss-status", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ state: "running", mode: "vss", message: "VSS is running", workloads: [] }),
+    })
+  );
+}
+
 async function stubTopologyApi(page: Page, data = topologyFixture) {
   await stubAuth(page);
+  await stubVssRunning(page);
   await page.route("/api/topology", (route) =>
     route.fulfill({
       status: 200,

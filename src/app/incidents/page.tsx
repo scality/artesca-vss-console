@@ -5,6 +5,8 @@ import { useKiosk } from "@/components/KioskProvider";
 import { useQuery } from "@tanstack/react-query";
 import { LayoutList, LayoutGrid } from "lucide-react";
 import { Shell } from "@/components/Shell";
+import { VssNotice, useVssStatus } from "@/components/VssGate";
+import { useAiFactoryUrl } from "@/components/BoxModeProvider";
 import { IncidentRow } from "@/components/incidents/IncidentRow";
 import { IncidentDetail } from "@/components/incidents/IncidentDetail";
 import { IncidentGrid } from "@/components/incidents/IncidentGrid";
@@ -114,6 +116,12 @@ function IncidentsPageContent() {
   // kiosk cookie and strips the param, then KioskProvider exposes it) — read
   // that context, NOT the query param, which is gone before this renders.
   const { kiosk: isKiosk } = useKiosk();
+  // The history below is true whatever VSS does; the live indicators are not.
+  // While VSS is not running no incident can arrive, so "Live", "last 12m ago"
+  // and "reconnecting" would each misread the silence — the VSS state replaces them.
+  const vss = useVssStatus();
+  const aiFactoryUrl = useAiFactoryUrl();
+  const vssDown = vss !== null && vss.state !== "running";
 
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
@@ -312,7 +320,7 @@ function IncidentsPageContent() {
             </p>
           </div>
           <div className="flex items-center gap-2">
-            {streamStatus === "connected" ? (
+            {vssDown ? null : streamStatus === "connected" ? (
               <span className="inline-flex items-center gap-1.5 text-xs text-emerald-700">
                 <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 Live
@@ -327,7 +335,7 @@ function IncidentsPageContent() {
                 Turns amber after 60 s of quiet on a connected stream so showroom
                 guests can tell "calm" from "stalled". Not shown when the stream is
                 known-disconnected (the reconnect banner already covers that). */}
-            {lastEventAt !== null && streamStatus === "connected" && (() => {
+            {!vssDown && lastEventAt !== null && streamStatus === "connected" && (() => {
               const ageS = Math.floor((now - lastEventAt.getTime()) / 1_000);
               const stale = ageS >= 60;
               return (
@@ -344,8 +352,10 @@ function IncidentsPageContent() {
           </div>
         </div>
 
+        {vssDown && <VssNotice compact status={vss} subject="The live incident feed" aiFactoryUrl={aiFactoryUrl} />}
+
         {/* Kiosk-friendly reconnect banner — non-modal, auto-clears when SSE recovers */}
-        {streamStatus !== "connected" && (
+        {!vssDown && streamStatus !== "connected" && (
           <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-700">
             <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500 animate-pulse" />
             <span>

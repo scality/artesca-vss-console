@@ -21,6 +21,7 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { Shell } from "@/components/Shell";
+import { VssGate } from "@/components/VssGate";
 import { ServiceNode, type ServiceNodeData } from "@/components/topology/ServiceNode";
 import { StorageNode } from "@/components/topology/nodes/StorageNode";
 import { FeedNode } from "@/components/topology/nodes/FeedNode";
@@ -340,7 +341,19 @@ function readSavedPositions(): Record<string, { x: number; y: number }> {
 // Page
 // ─────────────────────────────────────────────────────────────────────────────
 
+// The live pipeline — per-component health, feed state, throughput — is true
+// only while VSS runs; with the VSS GPU workloads at 0 or still starting every
+// node downstream of the camera reads as a fault. VssGate shows the VSS state
+// instead and mounts the live view (and its SSE subscription) once VSS runs.
 export default function TopologyPage() {
+  return (
+    <VssGate subject="The live topology" renderNotLive={(notice) => <Shell>{notice}</Shell>}>
+      <TopologyLive />
+    </VssGate>
+  );
+}
+
+function TopologyLive() {
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<TopologyNodeData>>(BASE_NODES);
   const [edges, setEdges, onEdgesChange] = useEdgesState(BASE_EDGES);
 
