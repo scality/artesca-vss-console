@@ -36,11 +36,11 @@
       "/storage",
       "/topology"
     ],
-    "apiRoutes": 78,
-    "mutatingCount": 41,
-    "guardedCount": 23,
+    "apiRoutes": 80,
+    "mutatingCount": 43,
+    "guardedCount": 25,
     "backendCounts": {
-      "k8s": 42,
+      "k8s": 43,
       "ssh": 2,
       "s3": 15,
       "kafka": 6,

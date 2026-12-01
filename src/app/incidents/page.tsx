@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { LayoutList, LayoutGrid } from "lucide-react";
 import { Shell } from "@/components/Shell";
 import { VssNotice, useVssStatus } from "@/components/VssGate";
+import { StartVssBanner } from "@/components/StartVssBanner";
 import { useAiFactoryUrl } from "@/components/BoxModeProvider";
 import { IncidentRow } from "@/components/incidents/IncidentRow";
 import { IncidentDetail } from "@/components/incidents/IncidentDetail";
@@ -370,6 +371,7 @@ function IncidentsPageContent() {
           </div>
         </div>
 
+        {vssDown && <StartVssBanner />}
         {vssDown && <VssNotice compact status={vss} subject="The live incident feed" aiFactoryUrl={aiFactoryUrl} />}
 
         {/* Kiosk-friendly reconnect banner — non-modal, auto-clears when SSE recovers */}

@@ -4,6 +4,7 @@ import * as React from "react";
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
 import { CirclePause, ExternalLink, HelpCircle, Loader2, RefreshCw } from "lucide-react";
 import { useAiFactoryUrl } from "@/components/BoxModeProvider";
+import { StartVssBanner } from "@/components/StartVssBanner";
 import { VSS_STATUS_POLL_MS, type VssState, type VssStatus } from "@/lib/vss-status-shared";
 
 // Pages that show live VSS state (per-camera recording, ingestion and VLM
@@ -184,7 +185,11 @@ export function VssGate({
   return (
     <>
       {renderNotLive(
-        <VssNotice status={status} subject={subject} aiFactoryUrl={aiFactoryUrl} onShowAnyway={() => setShowAnyway(true)} />,
+        <>
+          {/* Renders only while the box is in llm mode (and not in kiosk mode). */}
+          <StartVssBanner />
+          <VssNotice status={status} subject={subject} aiFactoryUrl={aiFactoryUrl} onShowAnyway={() => setShowAnyway(true)} />
+        </>,
         status,
       )}
     </>

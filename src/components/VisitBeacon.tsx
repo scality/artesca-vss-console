@@ -8,8 +8,8 @@ const TAB_KEY = "console-tab";
 /** How often an open, visible tab reports itself; the server keeps at most one line a minute per tab. */
 export const SEEN_EVERY_MS = 60_000;
 
-/** This tab's id: random, kept in sessionStorage so it survives a reload and dies with the tab. */
-function tabId(): string | null {
+/** This tab's id: random, kept in sessionStorage so it survives a reload and dies with the tab. Also sent with a Start-VSS request. */
+export function tabId(): string | null {
   try {
     const have = parseTabId(sessionStorage.getItem(TAB_KEY));
     if (have) return have;

@@ -113,7 +113,7 @@ function underCap(now: number): boolean {
   return true;
 }
 
-async function append(dir: string, line: VisitLine, now: Date): Promise<void> {
+async function append(dir: string, line: VisitLine | VssRequestLine, now: Date): Promise<void> {
   if (dirReady !== dir) {
     await mkdir(dir, { recursive: true });
     dirReady = dir;
@@ -199,6 +199,55 @@ export async function pruneVisits(dir: string, months: number = RETENTION_MONTHS
   return removed;
 }
 
+// ── Start-VSS requests ───────────────────────────────────────────────────────
+
+/** One transition of a Start-VSS request (`src/lib/vss-request.ts`): who asked, and what the AI Factory answered. */
+export interface VssRequestLine {
+  time: string;
+  kind: "vss-request";
+  id: string;
+  state: string;
+  page?: string;
+  tab?: string;
+  ua?: string;
+  runId?: string;
+  message?: string;
+}
+
+/**
+ * Journals one Start-VSS request transition: a `"scope":"visit"` log line and a
+ * line in the monthly file, like a page view. Not rate-limited (a request has at
+ * most three transitions) and, like `recordVisit`, never throws; resolves with the
+ * line once written, or with it anyway when the write failed (logged once per ten minutes).
+ */
+export function recordVssRequest(
+  entry: Omit<VssRequestLine, "time" | "kind">,
+  opts: { now?: Date; dir?: string } = {},
+): Promise<VssRequestLine | null> {
+  try {
+    const now = opts.now ?? new Date();
+    const line: VssRequestLine = { time: now.toISOString(), kind: "vss-request", ...entry };
+    for (const k of Object.keys(line) as (keyof VssRequestLine)[]) if (line[k] === undefined) delete line[k];
+    logLine("info", "vss request", { ...line });
+    const dir = opts.dir ?? visitsDir();
+    return append(dir, line, now).then(
+      () => line,
+      (err) => {
+        dirReady = null;
+        warnOnce("visit journal write failed", err, now.getTime());
+        return line;
+      },
+    );
+  } catch (err) {
+    try {
+      warnOnce("visit journal failed", err, Date.now());
+    } catch {
+      // nothing left to do
+    }
+    return Promise.resolve(null);
+  }
+}
+
 // ── reading ──────────────────────────────────────────────────────────────────
 
 export interface VisitSummary {
@@ -214,6 +263,8 @@ export interface VisitSummary {
   lastSeen: { time: string; page: string } | null;
   perDay: { date: string; views: number; tabs: number; seenMinutes: number }[];
   perPage: { page: string; views: number; lastView: string }[];
+  /** Start-VSS request transitions in the window, newest first (at most 50). */
+  vssRequests: Omit<VssRequestLine, "kind">[];
   journal: { dir: string; files: string[] };
 }
 
@@ -224,6 +275,20 @@ function parseLines(text: string): VisitLine[] {
     try {
       const v = JSON.parse(raw) as VisitLine;
       if ((v.kind === "view" || v.kind === "seen") && typeof v.time === "string" && typeof v.page === "string") out.push(v);
+    } catch {
+      // a fragment from a failed write
+    }
+  }
+  return out;
+}
+
+function parseVssRequestLines(text: string): VssRequestLine[] {
+  const out: VssRequestLine[] = [];
+  for (const raw of text.split("\n")) {
+    if (!raw.includes('"vss-request"')) continue;
+    try {
+      const v = JSON.parse(raw) as VssRequestLine;
+      if (v.kind === "vss-request" && typeof v.time === "string" && typeof v.id === "string" && typeof v.state === "string") out.push(v);
     } catch {
       // a fragment from a failed write
     }
@@ -261,9 +326,14 @@ export async function summarizeVisits(days: number, opts: { now?: Date; dir?: st
   let views = 0;
   let lastView: VisitSummary["lastView"] = null;
   let lastSeen: VisitSummary["lastSeen"] = null;
+  const vssRequests: VssRequestLine[] = [];
 
   for (const f of inWindow) {
-    for (const v of parseLines(await readFile(join(dir, f), "utf8"))) {
+    const text = await readFile(join(dir, f), "utf8");
+    for (const r of parseVssRequestLines(text)) {
+      if (r.time >= fromIso && r.time <= now.toISOString()) vssRequests.push(r);
+    }
+    for (const v of parseLines(text)) {
       if (v.time < fromIso || v.time > now.toISOString()) continue;
       const day = perDay.get(v.time.slice(0, 10));
       if (!day) continue;
@@ -309,6 +379,10 @@ export async function summarizeVisits(days: number, opts: { now?: Date; dir?: st
     perPage: [...perPage]
       .map(([page, p]) => ({ page, views: p.views, lastView: p.lastView }))
       .sort((a, b) => b.views - a.views || a.page.localeCompare(b.page)),
+    vssRequests: vssRequests
+      .sort((a, b) => b.time.localeCompare(a.time))
+      .slice(0, 50)
+      .map(({ kind: _kind, ...rest }) => rest),
     journal: { dir, files: inWindow },
   };
 }
