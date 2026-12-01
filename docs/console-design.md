@@ -219,6 +219,8 @@ All under `src/app/api/*`. JSON in + out except SSE streams.
 | GET | `/api/tts/voices` | On-box Magpie TTS availability + EN-US voice list (`{available:false}` when the NIM is down) |
 | GET | `/api/vss-status` | Whether VSS is running, cached 5 s: `{state: "running"\|"llm"\|"starting"\|"unknown", mode, message, workloads}` — the box mode plus the readiness of the VLM Deployment and the VST recorder ([`vss-status.ts`](../src/lib/vss-status.ts)). `/cameras`, `/topology` and `/incidents` gate their live state on it |
 | GET | `/api/box-mode` | The box's GPU mode from the AI Factory's ConfigMap `ai-factory/gpu-mode`, cached 10 s: `{mode, updatedAt, source: "configmap"\|"absent"\|"error", reason}`. No record, or one the console cannot read, is `mode: "vss"` |
+| GET | `/api/visits?days=N` | The visit journal summed over the last N UTC days (default 7, 1..90): `{views, tabs, lastView, lastViewEver, lastSeen, perDay[{date, views, tabs, seenMinutes}], perPage[{page, views, lastView}], journal}` ([`visit-journal.ts`](../src/lib/visit-journal.ts)). No journal yet is zero views; an unreadable one is 503 |
+| POST | `/api/visits` | `VisitBeacon`'s report, `{event: "navigation"\|"seen", page, tab}`; always 204. Not kiosk-guarded: it writes only the journal |
 
 ### Write
 

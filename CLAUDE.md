@@ -161,6 +161,7 @@ Three things from it that bite:
 | What | k8s path | docker path |
 | ---- | --------- | ----------- |
 | Sessions, profiles, audit log, incident reports (`incident_reports`), external-source events (`source_events`, 7 days), purchase verdicts of multi-camera scenarios (`purchase_evaluations`, 30 days; the recording chunks a scenario with `evidence: "recording"` is judged from are temp files, removed after each purchase) | SQLite on PVC `console-data` (5 Gi) | SQLite on PVC `console-data` (5 Gi) |
+| Visit journal (page views, open tabs) | `$CONSOLE_DATA_DIR/visits/YYYY-MM.jsonl` on PVC `console-data`, 12 months | n/a |
 | External sources (tills, scales) | The config store (`sources`); only the SHA-256 of each source's token is stored. | n/a |
 | Camera registrations | The config store (`cameras`); reconcile loop converges the in-cluster `register-cameras` Job from it. | ConfigMap `cameras` in ns `pyramid-ingress` + GCS canonical `cameras/<vss-instance>.json`; `camera-restore-watcher` keeps them in sync. |
 | VLM system prompt | The config store (`promptSets` + `activePromptId`); reconcile loop converges ConfigMap `rtvi-runtime-env`. | ConfigMap `rtvi-runtime-env` (key `RTVI_VLM_SYSTEM_PROMPT`) + GCS canonical `prompt/<vss-instance>.json`. |
@@ -170,6 +171,15 @@ Three things from it that bite:
 
 On the docker path, `bootstrap-compose-console.sh` auto-restores cameras + prompt + scenarios from GCS on every restart. Manual restore: `scripts/sync-cameras.sh --restore`, `scripts/sync-prompt.sh --restore`, `scripts/sync-scenarios.sh --restore` (each takes `--instance <name> --nvidia-vss-host <ip>`).
 
+
+## Visit journal — does a person use the console?
+
+The console has no client IPs to go on (every request arrives over an ssh tunnel and a `kubectl port-forward`, so all are loopback) and its telemetry is off, so the journal classifies the request itself. One JSON line per page view goes to stdout (`"scope":"visit"`) and to `$CONSOLE_DATA_DIR/visits/YYYY-MM.jsonl`; `GET /api/visits?days=N` (default 7, 1..90) sums it. Stored per line: time, `kind` (`view`/`seen`), page (one of the 25 known pages, else `other`), `via` (`document`/`navigation`), a coarse `ua` family (`chrome/mac`) and the tab id. Never an IP, a user-agent string, a cookie, a path outside the page list or a query string.
+
+- **Two sources, because the proxy is blind to half of it.** [`proxy.ts`](src/proxy.ts) journals full page loads ([`classifyVisit`](src/lib/visits.ts): GET, `Sec-Fetch-Dest: document` or `Accept: text/html`, a `Mozilla/` user agent that is not headless or a bot, not `/api/*`, `/_next/*`, a file, a probe or a speculative prefetch). ⚠ Next strips `rsc`, `next-router-prefetch` and `_rsc` before the proxy runs, so an App Router navigation, a prefetch and a `router.refresh()` reach it as identical `Sec-Fetch-Dest: empty` GETs. [`VisitBeacon`](src/components/VisitBeacon.tsx) (root layout) therefore reports navigations itself, and once a minute while the tab is visible a `seen`, through `POST /api/visits` with a per-tab id from `sessionStorage`. A full load has no tab id: the proxy sees it before the page runs.
+- **Automation is excluded by its user agent:** the AI Factory's server-side fetch (`node`), kube-probe, curl, Prometheus and headless Chrome (Playwright) are never `Mozilla/` or are named as automation. `/api/health/*` is a probe whatever sends it.
+- **Fail-safe:** [`recordVisit`](src/lib/visit-journal.ts) never throws and never awaits on the request path; a failed write logs one `visit journal write failed` warning per ten minutes. A `seen` per tab at most once a minute (a view stamps it too); at most 600 lines a minute in all. Monthly files older than 12 months are removed on the first write of each UTC day.
+- **No Prometheus metrics:** the console exposes no `/metrics` and has no ServiceMonitor, so there is no `console_page_views_total`.
 
 ## Build, CI and deploy
 
@@ -189,14 +199,14 @@ node scripts/diagrams/build-flow.mjs flow.json ../isv-portal/presentations/diagr
 
 **ISV-ARCH-05** draws the operator surface.
 
-Draws the operator surface: the 22 pages by what kiosk mode does to each, the config-store entities shared with the deployer, and what the 77 API routes reach. Everything on it is read from source at run time — pages from [`Nav.tsx`](src/components/Nav.tsx), kiosk state from [`lib/kiosk.ts`](src/lib/kiosk.ts), shared state from the `ConfigStore` contract, backend reach from a walk of each route's `@/lib` imports. The scene builder is shared with the other sheets and lives in `scality/isv-portal` under `presentations/diagrams/lib/` (clone it next to this repository); the generator stays here, because it can only read this repo's source from inside it.
+Draws the operator surface: the 22 pages by what kiosk mode does to each, the config-store entities shared with the deployer, and what the 78 API routes reach. Everything on it is read from source at run time — pages from [`Nav.tsx`](src/components/Nav.tsx), kiosk state from [`lib/kiosk.ts`](src/lib/kiosk.ts), shared state from the `ConfigStore` contract, backend reach from a walk of each route's `@/lib` imports. The scene builder is shared with the other sheets and lives in `scality/isv-portal` under `presentations/diagrams/lib/` (clone it next to this repository); the generator stays here, because it can only read this repo's source from inside it.
 
 ⚠ **The import walk follows `await import()` as well as `from`.** The reconcile context is reached dynamically at all 16 of its call sites, so a static-only walk concludes that no route touches the config store — which is exactly backwards, since that path is how cameras, prompt and scenarios are written.
 
 Two things the walk surfaced:
 
 - **Every nav page is in exactly one kiosk list** (`tests/unit/kiosk.test.ts` pins it). [`proxy.ts`](src/proxy.ts) redirects a page in neither to `/`, even when a kiosk page links to it: the overview hero's storage tile (`/storage`) and chat's search thumbnails (`/search?q=`) did, until `/evidence` went to the hidden list (Seal writes WORM objects and its route has no `rejectIfKiosk`) and `/search`, `/analytics` and `/storage` to the allowed one. The `/kvcache` explainer's `/evidence` link still leads to `/` in kiosk mode.
-- **Still open: seven mutating routes outlive their own page.** `proxy.ts` states that "mutating API routes are already guarded by `rejectIfKiosk()` in each handler", and 21 of 38 are. The other 17 include seven under a page kiosk hides — `/api/cameras/[id]` (PUT/PATCH/DELETE), `/api/cameras/[id]/restart`, the three `sync-gcs` routes and `/api/diagnostics/[test]`. `/api/cameras/[id]` DELETE is the sharpest: the sibling collection route `/api/cameras` POST *does* guard, so the asymmetry is within one resource. `/api/settings/kiosk` is exempt by design and named as such in the dumper — it is the exit from kiosk mode, and guarding it would trap the session. So is `/api/sources/[id]/events`: a till posts to it with its token, never a browser.
+- **Still open: nine mutating routes outlive their own page.** `proxy.ts` states that "mutating API routes are already guarded by `rejectIfKiosk()` in each handler", and 23 of 41 are (dumper, 2026-12-01). The other 18 include nine under a page kiosk hides — `/api/cameras/[id]` (PUT/PATCH/DELETE), `/api/cameras/[id]/restart`, the three `sync-gcs` routes, `/api/diagnostics/[test]`, `/api/evidence`, `/api/evidence/verify` and `/api/prompt/preview`. `/api/cameras/[id]` DELETE is the sharpest: the sibling collection route `/api/cameras` POST *does* guard, so the asymmetry is within one resource. `/api/settings/kiosk` is exempt by design and named as such in the dumper — it is the exit from kiosk mode, and guarding it would trap the session. So is `/api/sources/[id]/events`: a till posts to it with its token, never a browser. `POST /api/visits` is unguarded on purpose too: it is the visit journal's beacon, changes no configuration, and the kiosk wall is a screen it is meant to see.
 
 ## Issue tracking — GitHub, not Jira
 

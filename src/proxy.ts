@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { isKioskAllowed, isApiOrInternal } from "@/lib/kiosk";
 import { isEventInputRequest } from "@/lib/sources";
+import { trackVisit } from "@/lib/visit-proxy";
 
 const PUBLIC_PATHS = [
   "/sign-in",
@@ -62,6 +63,8 @@ export default auth((req) => {
   if (isPublic(pathname) || isEventInputRequest(req.method, pathname)) {
     const response = NextResponse.next();
     response.headers.set("x-request-id", reqId);
+    // The sign-in page is a person too; probes and assets are dropped by the classifier.
+    trackVisit(req);
     return response;
   }
 
@@ -85,6 +88,10 @@ export default auth((req) => {
     },
   });
   response.headers.set("x-request-id", reqId);
+  // Visit journal (src/lib/visits.ts): only on a request that reaches its page
+  // or route, never on a redirect above, so a redirected load counts once, where
+  // it lands.
+  trackVisit(req);
   return response;
 });
 

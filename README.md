@@ -146,6 +146,18 @@ A box can also run the **AI Factory**, a separate app whose GPU switch moves the
 
 Off by default and in two independent ways: the Sentry SDK is not installed unless you opt in (`npm run enable-telemetry`, or `--build-arg WITH_TELEMETRY=1`), and no DSN ships in this tree. A build made from this repository reports nowhere. See [`docs/console-sentry.md`](docs/console-sentry.md).
 
+## Visit journal
+
+The console records whether a person uses it, without IPs (every client is loopback behind the port-forward) and without telemetry: one JSON line per page view in the pod log (`"scope":"visit"`) and in `/data/visits/YYYY-MM.jsonl` on the `console-data` volume, kept 12 months. A view is a full page load by a browser, or an in-app navigation the page reports; probes, `/api/*` calls, static files and non-browser clients (the AI Factory, kube-probe, curl, headless browsers) are not counted. An open, visible tab also records a `seen` line once a minute. Stored per line: time, page, how it was reached, a coarse browser family such as `chrome/mac`, and a random per-tab id — never an IP, user-agent string, cookie or query string.
+
+```bash
+kubectl -n console port-forward svc/console 8800:8800
+curl -s 'http://localhost:8800/api/visits?days=30'      # views per day and per page, last view, distinct tabs
+kubectl -n console logs deploy/console | grep '"scope":"visit"'
+```
+
+`days` is 1 to 90 (default 7). The route needs a session like every other API route; the default deployment sets `CONSOLE_DISABLE_AUTH=true`, so the plain `curl` above works there.
+
 ## Issues and contributing
 
 Bugs, feature requests and questions go to

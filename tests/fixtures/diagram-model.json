@@ -36,8 +36,8 @@
       "/storage",
       "/topology"
     ],
-    "apiRoutes": 77,
-    "mutatingCount": 40,
+    "apiRoutes": 78,
+    "mutatingCount": 41,
     "guardedCount": 23,
     "backendCounts": {
       "k8s": 42,

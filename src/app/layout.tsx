@@ -7,6 +7,7 @@ import { QueryProvider } from "@/components/QueryProvider";
 import { KioskProvider } from "@/components/KioskProvider";
 import { BoxModeProvider } from "@/components/BoxModeProvider";
 import { PageScrollbarAutohide } from "@/components/PageScrollbarAutohide";
+import { VisitBeacon } from "@/components/VisitBeacon";
 import { isKioskFromHeaders } from "@/lib/kiosk";
 import { CLUSTER } from "@/lib/cluster-refs";
 
@@ -46,6 +47,7 @@ export default async function RootLayout({
     <html lang="en" className={`${display.variable} ${sans.variable}`}>
       <body>
         <PageScrollbarAutohide />
+        <VisitBeacon />
         <AuthProvider>
           <QueryProvider>
             <KioskProvider initialKiosk={kiosk}>
