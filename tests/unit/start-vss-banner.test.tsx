@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 //
-// The Start-VSS banner: shown while the box is in llm mode, outside kiosk mode.
-// The button asks for confirmation, then records the request; the banner then
-// follows the request's state from GET /api/vss-request.
+// The Start-VSS banner: shown while the box is in any mode but vss, outside
+// kiosk mode. The button asks for confirmation, then records the request; the
+// banner then follows the request's state from GET /api/vss-request. The owner's
+// wording is pinned here, and none of it mentions the LLM.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
@@ -17,7 +18,7 @@ vi.mock("@/components/KioskProvider", () => ({ useKiosk: () => kioskRef }));
 vi.mock("@/components/BoxModeProvider", () => ({ useBoxMode: () => modeRef.value }));
 vi.mock("@/components/VisitBeacon", () => ({ tabId: () => "0123456789abcdef" }));
 
-import { StartVssBanner, START_VSS_CONFIRM, START_VSS_HEADLINE, requestLine } from "@/components/StartVssBanner";
+import { StartVssBanner, requestLine } from "@/components/StartVssBanner";
 
 const LLM: BoxMode = { mode: "llm", updatedAt: "2026-12-01T09:00:00.000Z", source: "configmap", reason: null };
 const AT = "2026-12-01T10:00:00.000Z";
@@ -79,15 +80,25 @@ describe("StartVssBanner", () => {
   const stateText = () => container.querySelector('[data-testid="start-vss-state"]')?.textContent ?? null;
   const button = () => container.querySelector<HTMLButtonElement>('[data-testid="start-vss-button"]');
 
-  it("shows the headline and the button while the box is in llm mode", async () => {
-    await render();
-    expect(banner()?.textContent).toContain(START_VSS_HEADLINE);
-    expect(button()?.textContent).toContain("Start VSS");
-    expect(stateText()).toBeNull();
+  /** The banner's and the dialog's text never mention the LLM. */
+  const noLlm = () => {
+    const dialog = document.body.querySelector('[data-testid="start-vss-confirm"]')?.textContent ?? "";
+    expect(`${banner()?.textContent ?? ""} ${dialog}`).not.toMatch(/llm/i);
+  };
+
+  it("shows 'VSS is not running.' and the button in any mode but vss", async () => {
+    for (const m of [LLM, { ...LLM, mode: "other" }]) {
+      modeRef.value = m;
+      await render();
+      expect(container.querySelector("span.font-medium")?.textContent).toBe("VSS is not running.");
+      expect(button()?.textContent).toBe("Start VSS");
+      expect(stateText()).toBeNull();
+      noLlm();
+    }
   });
 
-  it("renders nothing in vss mode, in another mode, before the mode is known, or in kiosk mode", async () => {
-    for (const m of [{ ...LLM, mode: "vss" }, { ...LLM, mode: "other" }, null]) {
+  it("renders nothing in vss mode, before the mode is known, or in kiosk mode", async () => {
+    for (const m of [{ ...LLM, mode: "vss" }, null]) {
       modeRef.value = m;
       await render();
       expect(banner()).toBeNull();
@@ -102,7 +113,9 @@ describe("StartVssBanner", () => {
     await render();
     await act(async () => button()!.click());
     const dialog = document.body.querySelector('[data-testid="start-vss-confirm"]');
-    expect(dialog?.textContent).toContain(START_VSS_CONFIRM);
+    expect(dialog?.querySelector("h2")?.textContent).toBe("Start VSS?");
+    expect(dialog?.querySelector("p")?.textContent).toBe("It takes about 5 minutes to be ready.");
+    noLlm();
     expect(posts).toHaveLength(0);
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('[data-testid="start-vss-confirm-button"]')!.click();
@@ -111,7 +124,7 @@ describe("StartVssBanner", () => {
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(posts).toEqual([{ body: { page: "/", tab: "0123456789abcdef" }, type: "application/json" }]);
-    expect(stateText()).toBe("Requested — the AI Factory picks it up within a minute");
+    expect(stateText()).toBe("Start requested — VSS starts within a minute.");
     expect(button()).toBeNull();
   });
 
@@ -124,17 +137,20 @@ describe("StartVssBanner", () => {
   });
 
   it.each([
-    ["pending", {}, "Requested — the AI Factory picks it up within a minute", false],
-    ["started", {}, "Switching to VSS…", false],
-    ["refused", { message: "a switch is already running" }, "a switch is already running", true],
-    ["failed", { message: "vss-rtvi-vlm not ready" }, "vss-rtvi-vlm not ready", true],
-    ["expired", {}, "Not picked up — the AI Factory did not answer", true],
-  ] as const)("state %s: %s", async (state, extra, text, offersButton) => {
+    ["pending", {}, "Start requested — VSS starts within a minute.", false],
+    ["started", {}, "VSS is starting…", false],
+    ["refused", { message: "a switch is already running" }, "VSS could not be started: a switch is already running", true],
+    ["failed", { message: "vss-rtvi-vlm not ready" }, "VSS could not be started: vss-rtvi-vlm not ready", true],
+    ["refused", { message: "the LLM is serving 3 requests" }, "VSS could not be started.", true],
+    ["failed", { message: "vllm did not stop" }, "VSS could not be started.", true],
+    ["expired", {}, "VSS did not start — try again.", true],
+  ] as const)("state %s %j: %s", async (state, extra, text, offersButton) => {
     answer = last(state, extra);
     await render();
     expect(banner()?.dataset.requestState).toBe(state);
     expect(stateText()).toBe(text);
     expect(!!button()).toBe(offersButton);
+    noLlm();
   });
 
   it("a finished request older than the box's last switch to llm is history: no line, the button", async () => {
@@ -148,8 +164,8 @@ describe("StartVssBanner", () => {
 
 describe("requestLine", () => {
   it("falls back to a sentence when refused or failed carry no message", () => {
-    expect(requestLine(last("refused").last, null).text).toBe("The AI Factory refused the request");
-    expect(requestLine(last("failed").last, null).text).toBe("The switch to VSS failed");
+    expect(requestLine(last("refused").last, null).text).toBe("VSS could not be started.");
+    expect(requestLine(last("failed").last, null).text).toBe("VSS could not be started.");
     expect(requestLine(null, null)).toEqual({ text: null, tone: "info", canStart: true });
   });
 });

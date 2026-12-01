@@ -18,16 +18,35 @@ import { tabId } from "@/components/VisitBeacon";
 import type { BoxMode } from "@/lib/box-mode-shared";
 import type { VssRequestStatus } from "@/lib/vss-request-shared";
 
-// While the AI Factory has the box in `llm` mode, a person can ask for VSS back.
-// The console records the request (POST /api/vss-request) and switches nothing:
-// the AI Factory polls the request, runs its switch and acknowledges. A button a
-// person presses, never a page view, because a tab left open must not cut the
-// LLM other users rely on. Shown on the pages gated on VSS running and on the
-// Overview; hidden in kiosk mode, where the kiosk guard refuses the request.
+// While the AI Factory has the box in a mode other than `vss`, a person can ask
+// for VSS back. The console records the request (POST /api/vss-request) and
+// switches nothing: the AI Factory polls the request, runs its switch and
+// acknowledges. A button a person presses, never a page view, because a tab left
+// open must not take the box from whoever else is using it. Shown on the pages
+// gated on VSS running and on the Overview; hidden in kiosk mode, where the kiosk
+// guard refuses the request.
+//
+// The owner's rule for this text: it never mentions the LLM. A refusal or failure
+// message from the AI Factory that names it is replaced by the plain sentence
+// (the detail stays in the visit journal).
 
-export const START_VSS_HEADLINE = "VSS is not running — the box serves the LLM.";
-export const START_VSS_CONFIRM =
-  "This stops the LLM for everyone using it (requests in flight are cut). VSS takes about 5 minutes to start.";
+export const START_VSS_HEADLINE = "VSS is not running.";
+export const START_VSS_CONFIRM_TITLE = "Start VSS?";
+export const START_VSS_CONFIRM = "It takes about 5 minutes to be ready.";
+export const START_VSS_STATES = {
+  pending: "Start requested — VSS starts within a minute.",
+  started: "VSS is starting…",
+  done: "VSS started — this page follows within a few seconds.",
+  expired: "VSS did not start — try again.",
+  notStarted: "VSS could not be started.",
+} as const;
+
+/** "VSS could not be started: <message>", or the bare sentence when there is no message or it names the LLM. */
+export function notStartedText(message: string | undefined): string {
+  const m = message?.trim();
+  if (!m || /llm/i.test(m)) return START_VSS_STATES.notStarted;
+  return `VSS could not be started: ${m}`;
+}
 
 /** Faster while a request is in flight, so its state follows the AI Factory closely. */
 const POLL_ACTIVE_MS = 5_000;
@@ -42,24 +61,23 @@ export interface RequestLine {
 
 /**
  * What the banner says about the latest request. A finished request older than
- * the box's last switch is history (the box went back to the LLM since) and
+ * the box's last switch is history (the box left vss since) and
  * says nothing. Pure.
  */
 export function requestLine(last: VssRequestStatus["last"], boxMode: Pick<BoxMode, "updatedAt"> | null): RequestLine {
   if (!last) return { text: null, tone: "info", canStart: true };
-  if (last.state === "pending") return { text: "Requested — the AI Factory picks it up within a minute", tone: "info", canStart: false };
-  if (last.state === "started") return { text: "Switching to VSS…", tone: "info", canStart: false };
+  if (last.state === "pending") return { text: START_VSS_STATES.pending, tone: "info", canStart: false };
+  if (last.state === "started") return { text: START_VSS_STATES.started, tone: "info", canStart: false };
   const switchedAt = boxMode?.updatedAt ? Date.parse(boxMode.updatedAt) : NaN;
   if (Number.isFinite(switchedAt) && switchedAt > Date.parse(last.updatedAt)) return { text: null, tone: "info", canStart: true };
   switch (last.state) {
     case "done":
-      return { text: "VSS started — this page follows within a few seconds", tone: "info", canStart: false };
+      return { text: START_VSS_STATES.done, tone: "info", canStart: false };
     case "expired":
-      return { text: "Not picked up — the AI Factory did not answer", tone: "error", canStart: true };
+      return { text: START_VSS_STATES.expired, tone: "error", canStart: true };
     case "refused":
-      return { text: last.message || "The AI Factory refused the request", tone: "error", canStart: true };
     case "failed":
-      return { text: last.message || "The switch to VSS failed", tone: "error", canStart: true };
+      return { text: notStartedText(last.message), tone: "error", canStart: true };
   }
 }
 
@@ -82,11 +100,11 @@ function useVssRequest(): VssRequestStatus | null {
   return data ?? null;
 }
 
-/** The banner; renders nothing unless the box is in `llm` mode and the console is not in kiosk mode. */
+/** The banner; renders nothing while the mode is `vss` or not yet known, or in kiosk mode. */
 export function StartVssBanner() {
   const { kiosk } = useKiosk();
   const boxMode = useBoxMode();
-  if (kiosk || boxMode?.mode !== "llm") return null;
+  if (kiosk || !boxMode || boxMode.mode === "vss") return null;
   return <StartVssPanel boxMode={boxMode} />;
 }
 
@@ -159,7 +177,7 @@ function StartVssPanel({ boxMode }: { boxMode: BoxMode }) {
       <Dialog open={open} onOpenChange={(o) => !busy && setOpen(o)}>
         <DialogContent data-testid="start-vss-confirm">
           <DialogHeader>
-            <DialogTitle>Start VSS?</DialogTitle>
+            <DialogTitle>{START_VSS_CONFIRM_TITLE}</DialogTitle>
             <DialogDescription>{START_VSS_CONFIRM}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
