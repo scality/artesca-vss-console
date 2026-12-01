@@ -28,9 +28,9 @@ export function isBoxPaused(m: Pick<BoxMode, "mode"> | null | undefined): boolea
   return !!m && m.mode !== DEFAULT_BOX_MODE;
 }
 
-/** The one-line notice shown while the box is not in `vss` mode. */
-export function pausedHeadline(mode: string): string {
-  return mode === "llm"
-    ? "VSS paused — the box is running the LLM (AI Factory)"
-    : `VSS paused — the box is in '${mode}' mode (AI Factory)`;
-}
+/**
+ * The one-line notice shown while the box is not in `vss` mode, whatever the
+ * mode. The owner's rule: the console's UI never mentions the LLM (nor the
+ * mode's name, `llm`); `tests/unit/no-llm-in-ui.test.ts` pins it.
+ */
+export const PAUSED_HEADLINE = "VSS is not running.";

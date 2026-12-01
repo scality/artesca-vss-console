@@ -21,7 +21,7 @@ import TopologyPage from "@/app/topology/page";
 import IncidentsPage from "@/app/incidents/page";
 
 const RUNNING: VssStatus = { state: "running", mode: "vss", message: "VSS is running", workloads: [] };
-const LLM: VssStatus = { state: "llm", mode: "llm", message: "VSS paused — the box is running the LLM (AI Factory)", workloads: [] };
+const LLM: VssStatus = { state: "llm", mode: "llm", message: "VSS is not running.", workloads: [] };
 const STARTING: VssStatus = { state: "starting", mode: "vss", message: "VSS is starting: vss-vios-streamprocessing 0/1", workloads: [] };
 
 let vss: VssStatus;

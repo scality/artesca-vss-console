@@ -53,7 +53,7 @@ export async function runReconcileAgentOnce(deps: RunReconcileAgentDeps): Promis
       () => null,
     );
     const m = await box;
-    return m && isBoxPaused(m) ? `paused: box in ${m.mode} mode` : null;
+    return m && isBoxPaused(m) ? "paused: VSS is not running" : null;
   };
 
   const status = await reconcileInstanceCameras(deps.store, deps.adapter, deps.instance, {

@@ -76,7 +76,7 @@ describe("readVssStatus — each state", () => {
     expect(s).toEqual({
       state: "llm",
       mode: "llm",
-      message: "VSS paused — the box is running the LLM (AI Factory)",
+      message: "VSS is not running.",
       workloads: [],
     });
     expect(read).not.toHaveBeenCalled();
@@ -169,7 +169,7 @@ describe("classifyVss — the definition", () => {
   it("any mode other than vss is the paused state, named by its mode", () => {
     const s = classifyVss({ mode: "maintenance" }, [w(1, 1)]);
     expect(s.state).toBe("llm");
-    expect(s.message).toBe("VSS paused — the box is in 'maintenance' mode (AI Factory)");
+    expect(s.message).toBe("VSS is not running.");
   });
 });
 

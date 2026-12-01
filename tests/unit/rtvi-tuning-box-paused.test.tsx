@@ -8,14 +8,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createRoot, type Root } from "react-dom/client";
 import React, { act } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { pausedHeadline } from "@/lib/box-mode-shared";
+import { PAUSED_HEADLINE } from "@/lib/box-mode-shared";
 
 const toast = vi.fn();
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
 
 import { RtviTuningForm } from "@/components/tuning/RtviTuningForm";
 
-const PAUSED = `${pausedHeadline("llm")}. deployment/ns/vlm is scaled by the AI Factory GPU switch.`;
+const PAUSED = `${PAUSED_HEADLINE} deployment/ns/vlm is scaled by the AI Factory GPU switch.`;
 
 describe("RtviTuningForm save while the box is paused", () => {
   let container: HTMLDivElement;

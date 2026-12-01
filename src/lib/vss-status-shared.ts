@@ -8,7 +8,7 @@
 // switch back to `vss` the workloads take minutes to be ready, and until then
 // per-camera recording, ingestion and VLM state read as faults that are not.
 
-import { isBoxPaused, pausedHeadline, type BoxMode } from "@/lib/box-mode-shared";
+import { isBoxPaused, PAUSED_HEADLINE, type BoxMode } from "@/lib/box-mode-shared";
 
 /**
  * - `running`:  mode `vss`, every VSS workload ready. Live status is true.
@@ -59,7 +59,7 @@ export function workloadReadiness(w: VssWorkload): string {
 export function classifyVss(boxMode: Pick<BoxMode, "mode">, workloads: VssWorkload[]): VssStatus {
   const mode = boxMode.mode;
   if (isBoxPaused(boxMode)) {
-    return { state: "llm", mode, message: pausedHeadline(mode), workloads };
+    return { state: "llm", mode, message: PAUSED_HEADLINE, workloads };
   }
   if (workloads.length === 0) {
     return { state: "unknown", mode, message: "VSS state unknown: no VSS workload is configured", workloads };

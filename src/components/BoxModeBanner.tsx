@@ -1,7 +1,7 @@
 "use client";
 
 import { ExternalLink, CirclePause } from "lucide-react";
-import { isBoxPaused, pausedHeadline, type BoxMode } from "@/lib/box-mode-shared";
+import { isBoxPaused, PAUSED_HEADLINE, type BoxMode } from "@/lib/box-mode-shared";
 
 /**
  * Shown on every page while the box is not in `vss` mode: the AI Factory's
@@ -22,10 +22,11 @@ export function BoxModeBanner({
   kiosk: boolean;
 }) {
   if (!boxMode || !isBoxPaused(boxMode)) return null;
-  const headline = pausedHeadline(boxMode.mode);
+  const headline = PAUSED_HEADLINE;
   const since = boxMode.updatedAt ? new Date(boxMode.updatedAt) : null;
   const sinceText = since && !Number.isNaN(since.getTime()) ? since.toLocaleString() : null;
-  const detail = [`mode ${boxMode.mode}`, sinceText ? `since ${sinceText}` : null].filter(Boolean).join(" · ");
+  // Not the mode's name: the UI never mentions the LLM (box-mode-shared.ts).
+  const detail = sinceText ? `Since ${sinceText}.` : null;
 
   if (kiosk) {
     return (
@@ -52,7 +53,7 @@ export function BoxModeBanner({
             <ExternalLink className="h-4 w-4" aria-hidden />
           </a>
         )}
-        <p className="text-xs text-muted-foreground">{detail}</p>
+        {detail && <p className="text-xs text-muted-foreground">{detail}</p>}
       </div>
     );
   }
@@ -66,7 +67,7 @@ export function BoxModeBanner({
       <CirclePause className="h-4 w-4 shrink-0" aria-hidden />
       <span className="font-medium">{headline}</span>
       <span className="text-xs text-amber-700">
-        {detail}. Restarts and tuning of the VSS GPU workloads are paused; reads stay live.
+        {detail ? `${detail} ` : ""}Restarts and tuning of the VSS GPU workloads are paused; reads stay live.
       </span>
       {aiFactoryUrl && (
         <a

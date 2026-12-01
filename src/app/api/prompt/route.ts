@@ -107,12 +107,12 @@ export const PATCH = withRequestContext(async (req: NextRequest) => {
     // prompt is saved to the config store and NOT written to the Deployment;
     // the reconcile loop applies it on its first pass after the box is back in
     // `vss`. The save succeeds, with a warning saying so.
-    const { getBoxMode, isBoxPaused, pausedHeadline } = await import("@/lib/box-mode");
+    const { getBoxMode, isBoxPaused, PAUSED_HEADLINE } = await import("@/lib/box-mode");
     const box = await getBoxMode();
-    const paused = isBoxPaused(box) ? `paused: box in ${box.mode} mode` : null;
+    const paused = isBoxPaused(box) ? "paused: VSS is not running" : null;
     const deferredWarning = (res: { deferred?: boolean }) =>
       res.deferred
-        ? [`${pausedHeadline(box.mode)}. Prompt saved; it reaches the VLM when the box is back in VSS mode.`]
+        ? [`${PAUSED_HEADLINE} Prompt saved; it reaches the VLM when the box is back in VSS mode.`]
         : [];
 
     // Prompt-set library ops: {set} / {deleteSetId} / {activePromptId}

@@ -35,7 +35,7 @@ describe("AI Factory link", () => {
     expect(banner(null, false)).not.toContain("Open the AI Factory");
     expect(banner(null, true)).not.toContain("Open the AI Factory");
     // The pause itself is still announced.
-    expect(banner(null, true)).toContain("VSS paused");
+    expect(banner(null, true)).toContain("VSS is not running.");
   });
 
   it("links to the configured URL in all three places", () => {

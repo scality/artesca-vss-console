@@ -1,4 +1,4 @@
-// The AI Factory GPU mode as an operator sees it: the "VSS paused" banner on
+// The AI Factory GPU mode as an operator sees it: the "VSS is not running." banner on
 // every page while the box is not in `vss` mode, the full-screen notice in
 // kiosk mode, and the sidebar's AI Factory link in every mode.
 //
@@ -29,8 +29,8 @@ test.describe("box GPU mode (AI Factory)", () => {
     await page.goto("/about");
     const banner = page.getByTestId("box-mode-banner");
     await expect(banner).toBeVisible({ timeout: 20_000 });
-    await expect(banner).toContainText("VSS paused — the box is running the LLM (AI Factory)");
-    await expect(banner).toContainText("mode llm");
+    await expect(banner).toContainText("VSS is not running.");
+    await expect(banner).not.toContainText(/llm/i);
     const link = banner.getByRole("link", { name: /Open the AI Factory/ });
     await expect(link).toHaveAttribute("href", "http://localhost:4090");
     await expect(link).toHaveAttribute("target", "_blank");
@@ -53,7 +53,7 @@ test.describe("box GPU mode (AI Factory)", () => {
     await page.goto("/");
     const notice = page.getByTestId("box-mode-kiosk-notice");
     await expect(notice).toBeVisible({ timeout: 20_000 });
-    await expect(notice.getByRole("heading")).toHaveText("VSS paused — the box is running the LLM (AI Factory)");
+    await expect(notice.getByRole("heading")).toHaveText("VSS is not running.");
     await expect(notice.getByRole("link", { name: /Open the AI Factory/ })).toHaveAttribute("href", "http://localhost:4090");
     await expect(page.getByTestId("box-mode-banner")).toHaveCount(0);
     await expect(page.getByRole("link", { name: /Exit kiosk/ })).toBeVisible();

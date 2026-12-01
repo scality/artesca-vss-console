@@ -27,10 +27,10 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { CLUSTER } from "@/lib/cluster-refs";
 import { createLogger } from "@/lib/logger";
-import { DEFAULT_BOX_MODE, isBoxPaused, pausedHeadline, type BoxMode } from "@/lib/box-mode-shared";
+import { DEFAULT_BOX_MODE, isBoxPaused, PAUSED_HEADLINE, type BoxMode } from "@/lib/box-mode-shared";
 
 export type { BoxMode, BoxModeSource } from "@/lib/box-mode-shared";
-export { isBoxPaused, pausedHeadline } from "@/lib/box-mode-shared";
+export { isBoxPaused, PAUSED_HEADLINE } from "@/lib/box-mode-shared";
 
 const log = createLogger("box-mode");
 
@@ -227,7 +227,7 @@ export class BoxPausedError extends Error {
     const names = workloads.map(workloadLabel).join(", ");
     const one = workloads.length === 1;
     super(
-      `${pausedHeadline(boxMode.mode)}. ${names} ${one ? "is" : "are"} scaled by the AI Factory GPU switch, ` +
+      `${PAUSED_HEADLINE} ${names} ${one ? "is" : "are"} scaled by the AI Factory GPU switch, ` +
         `so the console does not write ${one ? "it" : "them"} until the box is back in 'vss' mode.`,
     );
     this.name = "BoxPausedError";

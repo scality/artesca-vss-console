@@ -240,7 +240,7 @@ describe("PATCH /api/tuning/vst", () => {
       const res = await PATCH(makeRequest("PATCH", { recordingMode: "event" }));
       expect(res.status).toBe(409);
       const body = await res.json();
-      expect(body.error).toMatch(/^VSS paused — the box is running the LLM \(AI Factory\)/);
+      expect(body.error).toMatch(/^VSS is not running\./);
       expect(body.workloads).toEqual([{ kind: "Deployment", namespace: "vst", name: "streamprocessing-ms" }]);
       expect(readConfigMapKey).not.toHaveBeenCalled();
       expect(patchConfigMapRawKey).not.toHaveBeenCalled();

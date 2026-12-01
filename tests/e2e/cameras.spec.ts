@@ -48,7 +48,7 @@ test.describe("cameras page — while VSS is not running", () => {
     await stubCamerasApis(page, camerasFixture, {
       state: "llm",
       mode: "llm",
-      message: "VSS paused — the box is running the LLM (AI Factory)",
+      message: "VSS is not running.",
       workloads: [],
     });
     await page.goto("/cameras");

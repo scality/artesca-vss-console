@@ -53,7 +53,7 @@ describe("POST /api/restart/[component] — paused while the box is in llm mode"
     const res = await post("vss-rtvi-vlm");
     expect(res.status).toBe(409);
     const body = await res.json();
-    expect(body.error).toMatch(/^VSS paused — the box is running the LLM \(AI Factory\)\./);
+    expect(body.error).toMatch(/^VSS is not running\. /);
     expect(body.error).toContain("deployment/vss-alerts/vss-rtvi-vlm");
     expect(body.boxMode).toMatchObject({ mode: "llm", source: "configmap" });
     expect(body.aiFactoryUrl).toBe("http://localhost:4090");

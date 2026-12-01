@@ -168,7 +168,7 @@ describe("assertWorkloadWritable — the write guard", () => {
     const err = await assertWorkloadWritable("Deployment", "vss-base", "vss-rtvi-vlm").catch((e) => e);
     expect(err).toBeInstanceOf(BoxPausedError);
     expect(err.status).toBe(409);
-    expect(err.message).toMatch(/^VSS paused — the box is running the LLM \(AI Factory\)\./);
+    expect(err.message).toMatch(/^VSS is not running\. /);
     expect(err.message).toContain("deployment/vss-base/vss-rtvi-vlm");
   });
 
@@ -201,7 +201,7 @@ describe("boxPausedResponse — the routes' 409", () => {
     expect(res?.status).toBe(409);
     const body = await res!.json();
     expect(body.paused).toBe(true);
-    expect(body.error).toMatch(/^VSS paused — the box is running the LLM \(AI Factory\)/);
+    expect(body.error).toMatch(/^VSS is not running\./);
     expect(body.boxMode).toMatchObject({ mode: "llm", source: "configmap" });
     expect(body.workloads).toEqual([{ kind: "StatefulSet", namespace: "vss-base", name: "vss-vios-streamprocessing" }]);
     expect(body.aiFactoryUrl).toBeNull(); // AI_FACTORY_URL unset: no link to offer

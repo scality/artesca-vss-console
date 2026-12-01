@@ -21,7 +21,7 @@ vi.mock("@/components/cameras/CameraTable", () => ({
 import CamerasPage from "@/app/cameras/page";
 
 const RUNNING: VssStatus = { state: "running", mode: "vss", message: "VSS is running", workloads: [] };
-const LLM: VssStatus = { state: "llm", mode: "llm", message: "VSS paused — the box is running the LLM (AI Factory)", workloads: [] };
+const LLM: VssStatus = { state: "llm", mode: "llm", message: "VSS is not running.", workloads: [] };
 const STARTING: VssStatus = { state: "starting", mode: "vss", message: "VSS is starting: vss-rtvi-vlm 0/1", workloads: [] };
 const UNKNOWN: VssStatus = {
   state: "unknown",
@@ -121,7 +121,7 @@ describe("/cameras gated on VSS running", () => {
     vssAnswer = { status: 200, body: LLM };
     await render();
     expect(notice()?.getAttribute("data-state")).toBe("llm");
-    expect(notice()?.textContent).toContain("VSS paused — the box is running the LLM (AI Factory)");
+    expect(notice()?.textContent).toContain("VSS is not running.");
     expect(notice()?.textContent).toContain("Switch the box back to VSS in the AI Factory");
     expectNoLiveStatus();
     expectConfig();

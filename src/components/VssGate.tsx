@@ -104,7 +104,7 @@ export function VssNotice({
         className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800"
       >
         <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-        <span className="font-medium">{status.message}.</span>
+        <span className="font-medium">{/[.…]$/.test(status.message) ? status.message : `${status.message}.`}</span>
         <span>{subject} resumes when VSS runs.</span>
         {link}
       </div>

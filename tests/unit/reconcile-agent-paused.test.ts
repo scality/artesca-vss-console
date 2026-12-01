@@ -106,7 +106,7 @@ describe("runReconcileAgentOnce while the box is in llm mode", () => {
     expect(calls.strategy).toBe(0);
     expect(calls.restarted).not.toContain("vss-rtvi-vlm");
     expect(status.applied.promptUpdated).toBe(false);
-    expect(status.drift.join(" ")).toMatch(/prompt: differs from desired — paused: box in llm mode/);
+    expect(status.drift.join(" ")).toMatch(/prompt: differs from desired — paused: VSS is not running/);
     // No recording-recovery pass at all.
     expect(listSensors).not.toHaveBeenCalled();
     expect(recover).not.toHaveBeenCalled();
