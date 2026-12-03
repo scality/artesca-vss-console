@@ -245,7 +245,7 @@ data:
   # (default ai-factory/gpu-mode), written only by the AI Factory's GPU switch.
   # Mode other than `vss`: banner on every page (full-screen in kiosk), and the
   # console skips (reconcile loop) or 409s (restart/tuning/profile routes) writes
-  # to vss-rtvi-vlm, vss-vios-streamprocessing and kvcache-demo/vllm-lmcache.
+  # to vss-rtvi-vlm and vss-vios-streamprocessing.
   # Absent ConfigMap or namespace = `vss`. console-reader's cluster-wide
   # configmaps `get` covers the read (01-rbac.yaml).
   # AI_FACTORY_URL: link to the AI Factory UI as the operator's browser reaches

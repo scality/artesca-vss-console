@@ -1,8 +1,8 @@
 {
   "console": {
-    "pageCount": 22,
+    "pageCount": 21,
     "navGroups": 4,
-    "navEntries": 22,
+    "navEntries": 21,
     "navLabels": [
       "Live",
       "AI & Storage",
@@ -31,18 +31,17 @@
       "/analytics",
       "/chat",
       "/incidents",
-      "/kvcache",
       "/search",
       "/storage",
       "/topology"
     ],
-    "apiRoutes": 80,
-    "mutatingCount": 43,
+    "apiRoutes": 78,
+    "mutatingCount": 42,
     "guardedCount": 25,
     "backendCounts": {
       "k8s": 43,
       "ssh": 2,
-      "s3": 15,
+      "s3": 13,
       "kafka": 6,
       "redis": 1,
       "config-store": 21,

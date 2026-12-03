@@ -46,7 +46,7 @@ describe("rolloutRestart / scaleDeployment in llm mode", () => {
   it("refuse the VLM Deployment and the recorder StatefulSet without patching", async () => {
     await expect(rolloutRestart("Deployment", "vss-base", "vss-rtvi-vlm")).rejects.toBeInstanceOf(BoxPausedError);
     await expect(rolloutRestart("StatefulSet", "vss-base", "vss-vios-streamprocessing")).rejects.toBeInstanceOf(BoxPausedError);
-    await expect(scaleDeployment("kvcache-demo", "vllm-lmcache", 1)).rejects.toBeInstanceOf(BoxPausedError);
+    await expect(scaleDeployment("vss-base", "vss-rtvi-vlm", 1)).rejects.toBeInstanceOf(BoxPausedError);
     expect(patchDeployment).not.toHaveBeenCalled();
     expect(patchStatefulSet).not.toHaveBeenCalled();
   });

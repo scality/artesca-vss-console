@@ -22,7 +22,6 @@ vi.mock("@/lib/cluster-refs", () => {
       restartable,
       rtvi: { vlmNamespace: "vss-alerts", vlmDeployment: "vss-rtvi-vlm" },
       vst: { namespace: "vss-alerts", streamProcessingDeployment: "vss-vios-streamprocessing", streamProcessingKind: "StatefulSet" },
-      kvcache: { vllmNamespace: "kvcache-demo", vllmDeployment: "vllm-lmcache" },
       aiFactory: { url: "http://localhost:4090", modeNamespace: "ai-factory", modeConfigMap: "gpu-mode" },
     },
   };

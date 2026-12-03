@@ -151,11 +151,10 @@ describe("getBoxMode — cached", () => {
 });
 
 describe("the workloads the switch owns", () => {
-  it("are the VLM Deployment, the VST recorder and the KV-cache vLLM, in this console's names", () => {
+  it("are the VLM Deployment and the VST recorder, in this console's names", () => {
     expect(switchOwnedWorkloads()).toEqual([
       { kind: "Deployment", namespace: "vss-base", name: "vss-rtvi-vlm" },
       { kind: "StatefulSet", namespace: "vss-base", name: "vss-vios-streamprocessing" },
-      { kind: "Deployment", namespace: "kvcache-demo", name: "vllm-lmcache" },
     ]);
     expect(isSwitchOwned("vss-base", "alert-worker")).toBe(false);
     expect(isSwitchOwned("vss-base", "vss-agent")).toBe(false);

@@ -182,15 +182,13 @@ export interface WorkloadRef {
 
 /**
  * The workloads the AI Factory's GPU switch scales to 0 in `llm` mode, in this
- * console's names: the VLM Deployment, the VST recorder, and the KV-cache demo's
- * vLLM. Derived from CLUSTER so an operator override (VSS_NAMESPACE, …) moves
+ * console's names: the VLM Deployment and the VST recorder. Derived from CLUSTER so an operator override (VSS_NAMESPACE, …) moves
  * them together with everything else.
  */
 export function switchOwnedWorkloads(): WorkloadRef[] {
   const c = (CLUSTER ?? {}) as {
     rtvi?: { vlmNamespace?: string; vlmDeployment?: string };
     vst?: { namespace?: string; streamProcessingDeployment?: string; streamProcessingKind?: WorkloadRef["kind"] };
-    kvcache?: { vllmNamespace?: string; vllmDeployment?: string };
   };
   const out: WorkloadRef[] = [];
   if (c.rtvi?.vlmNamespace && c.rtvi.vlmDeployment) {
@@ -202,9 +200,6 @@ export function switchOwnedWorkloads(): WorkloadRef[] {
       namespace: c.vst.namespace,
       name: c.vst.streamProcessingDeployment,
     });
-  }
-  if (c.kvcache?.vllmNamespace && c.kvcache.vllmDeployment) {
-    out.push({ kind: "Deployment", namespace: c.kvcache.vllmNamespace, name: c.kvcache.vllmDeployment });
   }
   return out;
 }

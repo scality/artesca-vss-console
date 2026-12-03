@@ -4,17 +4,13 @@
 //
 // The workloads are the two VSS GPU workloads the AI Factory's switch scales:
 // the VLM Deployment and the VST recorder. Per-camera recording, ingestion and
-// VLM state come from those two. The switch's third workload, the KV-cache
-// demo's vLLM, is not part of VSS — /kvcache labels its own data as demo data
-// when that vLLM does not answer — so a KV-cache vLLM that is down does not
-// hide the cameras.
+// VLM state come from those two.
 //
 // RBAC: `get` on the VLM Deployment (console-reader's cluster-wide deployments
 // read) and on the recorder StatefulSet (a resourceNames-scoped rule in
 // console-reader, k8s/01-rbac.yaml). A 403 reads as `unknown` with the reason.
 
 import "server-only";
-import { CLUSTER } from "@/lib/cluster-refs";
 import { getBoxMode, switchOwnedWorkloads, type WorkloadRef } from "@/lib/box-mode";
 import { isBoxPaused, type BoxMode } from "@/lib/box-mode-shared";
 import { classifyVss, type VssStatus, type VssWorkload } from "@/lib/vss-status-shared";
@@ -26,12 +22,11 @@ export const VSS_STATUS_TTL_MS = 5_000;
 /** A workload read that has not answered by then counts as unreadable. */
 export const VSS_WORKLOAD_READ_TIMEOUT_MS = 3_000;
 
-/** The VSS GPU workloads, in this console's names: the switch-owned set
- *  without the KV-cache demo's vLLM. Derived from CLUSTER through
- *  switchOwnedWorkloads(), so an override (VSS_NAMESPACE, …) moves them too. */
+/** The VSS GPU workloads, in this console's names: the switch-owned set.
+ *  Derived from CLUSTER through switchOwnedWorkloads(), so an override
+ *  (VSS_NAMESPACE, …) moves them too. */
 export function vssWorkloads(): WorkloadRef[] {
-  const kv = (CLUSTER as { kvcache?: { vllmNamespace?: string; vllmDeployment?: string } } | undefined)?.kvcache;
-  return switchOwnedWorkloads().filter((w) => !(w.namespace === kv?.vllmNamespace && w.name === kv?.vllmDeployment));
+  return switchOwnedWorkloads();
 }
 
 /** Reads one workload: resolves to the object (anything with `spec`/`status`),

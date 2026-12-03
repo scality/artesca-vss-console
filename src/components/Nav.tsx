@@ -24,7 +24,6 @@ import {
   HardDrive,
   BarChart3,
   ShieldCheck,
-  Gauge,
   Cpu,
   ExternalLink,
 } from "lucide-react";
@@ -56,7 +55,6 @@ const NAV_GROUPS: Array<{
       { href: "/chat", label: "VSS Chat", icon: Bot },
       { href: "/evidence", label: "Evidence", icon: ShieldCheck },
       { href: "/storage", label: "Storage", icon: HardDrive },
-      { href: "/kvcache", label: "KV Cache", icon: Gauge },
     ],
   },
   {

@@ -31,7 +31,6 @@ export const KIOSK_ALLOWED_ROUTES: readonly string[] = [
   "/incidents",
   "/topology",
   "/chat",
-  "/kvcache",
   // Read-only views; chat's search thumbnails link to /search?q=.
   "/search",
   "/analytics",

@@ -28,7 +28,6 @@ export const VISIT_PAGES: readonly string[] = [
   "/diagnostics",
   "/evidence",
   "/incidents",
-  "/kvcache",
   "/logs",
   "/profiles",
   "/prompt",

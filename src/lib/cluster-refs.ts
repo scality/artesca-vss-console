@@ -496,24 +496,6 @@ const S3 = {
   },
 } as const;
 
-// ─── KV-cache demo (ISVD-331 Phase C) ────────────────────────────────────────
-// vLLM+LMCache OpenAI-compatible completions endpoint (namespace kvcache-demo)
-// offloading KV blocks to an ARTESCA S3 bucket. Backs the /kvcache page's LIVE
-// mode: GET /health on vllmUrl is the availability probe; the bucket is listed
-// with the same S3 client (aws.ts/s3.ts) the console already uses for the
-// objectstore-creds Secret — no separate credentials needed.
-const KVCACHE = {
-  vllmUrl:
-    process.env.KVCACHE_VLLM_URL ??
-    "http://vllm-lmcache.kvcache-demo.svc.cluster.local:8000",
-  bucket: process.env.KVCACHE_BUCKET ?? "llm-kvcache-poc",
-  model: process.env.KVCACHE_MODEL ?? "Qwen/Qwen2.5-1.5B-Instruct",
-  /** The Deployment behind vllmUrl. The console never writes it; it is named
-   *  here because the AI Factory GPU switch scales it (see AI_FACTORY). */
-  vllmNamespace: process.env.KVCACHE_VLLM_NAMESPACE ?? "kvcache-demo",
-  vllmDeployment: process.env.KVCACHE_VLLM_DEPLOYMENT ?? "vllm-lmcache",
-} as const;
-
 // ─── AI Factory GPU mode ──────────────────────────────────────────────────────
 // A box can run a second app, the AI Factory, that switches the whole box
 // between two GPU profiles: `vss` (this console's world) and `llm` (the VSS GPU
@@ -830,8 +812,6 @@ export const CLUSTER = {
   alertsTuning: ALERTS_TUNING,
   cameras: CAMERAS,
   s3: S3,
-  /** vLLM+LMCache KV-cache demo backend (ISVD-331 Phase C) — /kvcache page LIVE mode. */
-  kvcache: KVCACHE,
   /** AI Factory GPU-mode record and UI link (src/lib/box-mode.ts). */
   aiFactory: AI_FACTORY,
   restartable: RESTARTABLE,

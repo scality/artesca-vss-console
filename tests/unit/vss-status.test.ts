@@ -44,7 +44,7 @@ const READY: Record<string, [number, number]> = { "vss-rtvi-vlm": [1, 1], "vss-v
 beforeEach(() => resetVssStatusCache());
 
 describe("vssWorkloads", () => {
-  it("is the VLM Deployment and the VST recorder StatefulSet — not the KV-cache demo's vLLM", () => {
+  it("is the VLM Deployment and the VST recorder StatefulSet", () => {
     expect(vssWorkloads()).toEqual([
       { kind: "Deployment", namespace: "vss-base", name: "vss-rtvi-vlm" },
       { kind: "StatefulSet", namespace: "vss-base", name: "vss-vios-streamprocessing" },
