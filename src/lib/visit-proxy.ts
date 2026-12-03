@@ -1,6 +1,7 @@
 // The proxy's one call into the visit journal. Nothing here may be server-only.
 import { classifyVisit, type VisitClass } from "@/lib/visits";
 import { recordVisit } from "@/lib/visit-journal";
+import { clientAddress } from "@/lib/client-address";
 
 interface ProxyRequest {
   method: string;
@@ -16,7 +17,7 @@ interface ProxyRequest {
 export function trackVisit(req: ProxyRequest): VisitClass | null {
   try {
     const c = classifyVisit({ method: req.method, pathname: req.nextUrl.pathname, headers: req.headers });
-    if (c.kind === "view") void recordVisit({ kind: "view", via: c.via, page: c.page, ua: c.ua });
+    if (c.kind === "view") void recordVisit({ kind: "view", via: c.via, page: c.page, ua: c.ua, address: clientAddress(req.headers) });
     return c;
   } catch {
     return null;

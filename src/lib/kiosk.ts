@@ -14,6 +14,7 @@ export const KIOSK_HIDDEN_ROUTES = [
   "/sizing-studio",
   "/settings",
   "/about",
+  "/access",
   "/agent",
   // Seal writes WORM objects nobody can delete until retention ends, and
   // POST /api/evidence has no rejectIfKiosk — not for a visitor's click.

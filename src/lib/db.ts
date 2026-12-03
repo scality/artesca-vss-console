@@ -1,8 +1,7 @@
 import "server-only";
-import Database from "better-sqlite3";
-import * as path from "path";
-import * as fs from "fs";
+import type Database from "better-sqlite3";
 import { randomUUID } from "crypto";
+import { openConsoleDb } from "./db-file";
 import {
   DemoProfileSchema,
 } from "./schemas";
@@ -11,20 +10,10 @@ import type { DemoProfile, AuditLogEntry } from "./types";
 let _db: Database.Database | null = null;
 let _signalHandlersRegistered = false;
 
-function dbPath(): string {
-  const dir = process.env.CONSOLE_DATA_DIR ?? "/data";
-  fs.mkdirSync(dir, { recursive: true });
-  return path.join(dir, "console-data.db");
-}
-
 export function getDb(): Database.Database {
   if (_db) return _db;
 
-  _db = new Database(dbPath());
-  _db.pragma("journal_mode = WAL");
-  _db.pragma("synchronous = NORMAL");
-  _db.pragma("busy_timeout = 5000");
-  _db.pragma("foreign_keys = ON");
+  _db = openConsoleDb();
 
   _db.exec(`
     CREATE TABLE IF NOT EXISTS profiles (

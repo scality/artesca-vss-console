@@ -144,6 +144,13 @@ data:
   # and, on the file backend, config-store/<instance>.yaml.
   CONSOLE_DATA_DIR: "/data"
 
+  # ── Access log: trusted proxies ───────────────────────────────────────────────
+  # Comma-separated IPs or IPv4 CIDRs of proxies (an ingress controller, a kiosk
+  # reverse proxy) whose X-Forwarded-For the /access page believes. Unset: the
+  # address recorded is the TCP peer, which behind kubectl port-forward is always
+  # 127.0.0.1 ("not available" on the page).
+  # CONSOLE_TRUSTED_PROXIES: "10.233.0.0/16"
+
   # ── NIM preview endpoint ──────────────────────────────────────────────────────
   # Helm: nvila-lite-preview.<vss-ns>.svc.cluster.local:8000
   # Legacy: nvila-lite-preview.rtvi.svc.cluster.local:8000

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { classifyBeacon } from "@/lib/visits";
 import { recordVisit, summarizeVisits, visitsDir } from "@/lib/visit-journal";
+import { clientAddress } from "@/lib/client-address";
 
 export const dynamic = "force-dynamic";
 
@@ -51,7 +52,7 @@ export async function POST(req: Request) {
     const text = await req.text();
     if (text.length <= MAX_BEACON_BYTES) {
       const c = classifyBeacon(req.headers, JSON.parse(text));
-      if (c.kind === "view") void recordVisit({ kind: "view", via: c.via, page: c.page, ua: c.ua, tab: c.tab });
+      if (c.kind === "view") void recordVisit({ kind: "view", via: c.via, page: c.page, ua: c.ua, tab: c.tab, address: clientAddress(req.headers) });
       else if (c.kind === "seen") void recordVisit({ kind: "seen", page: c.page, ua: c.ua, tab: c.tab });
     }
   } catch {

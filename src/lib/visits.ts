@@ -19,6 +19,7 @@
 export const VISIT_PAGES: readonly string[] = [
   "/",
   "/about",
+  "/access",
   "/agent",
   "/analytics",
   "/cameras",

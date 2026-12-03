@@ -17,6 +17,7 @@ import {
   Stethoscope,
   Settings,
   Info,
+  UserCheck,
   Bot,
   Calculator,
   Cog,
@@ -73,6 +74,7 @@ const NAV_GROUPS: Array<{
     routes: [
       { href: "/secrets", label: "Secrets", icon: KeyRound },
       { href: "/logs", label: "Logs", icon: ScrollText },
+      { href: "/access", label: "Console access", icon: UserCheck },
       { href: "/diagnostics", label: "Diagnostics", icon: Stethoscope },
       { href: "/sizing-studio", label: "Sizing Studio", icon: Calculator },
       { href: "/settings", label: "Settings", icon: Settings },

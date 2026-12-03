@@ -92,7 +92,7 @@ A box can also run the **AI Factory**, a separate app whose GPU switch moves the
 
 ## Pages
 
-23 pages — 22 in the nav, grouped as the sidebar groups them, plus `/cameras/bindings`. Below the groups the sidebar links out to the AI Factory UI, which is a separate app, not a page.
+24 pages — 22 in the nav, grouped as the sidebar groups them, plus `/cameras/bindings` and `/cameras/sources`. Below the groups the sidebar links out to the AI Factory UI, which is a separate app, not a page.
 
 ### Live
 
@@ -131,6 +131,7 @@ A box can also run the **AI Factory**, a separate app whose GPU switch moves the
 | ----- | ------- |
 | `/secrets` | Cluster secret status and rotation |
 | `/logs` | Pod log tail across namespaces |
+| `/access` | Console access — every page view and Start VSS request with time, browser, tab and client address (not available behind `kubectl port-forward`) |
 | `/diagnostics` | Cluster health probes, GPU utilisation, Kafka consumer lag, VST storage panel |
 | `/sizing-studio` | Embedded sizing studio |
 | `/settings` | Auth, secret rotation, app version |
@@ -157,6 +158,8 @@ kubectl -n console logs deploy/console | grep '"scope":"visit"'
 ```
 
 `days` is 1 to 90 (default 7). The route needs a session like every other API route; the default deployment sets `CONSOLE_DISABLE_AUTH=true`, so the plain `curl` above works there.
+
+**Console access (`/access`, System section).** The same views and Start-VSS steps also go to SQLite (`console-data.db`, table `console_access`, 90 days or 50,000 rows) with the client address: the TCP peer, or, when that peer is a proxy listed in `CONSOLE_TRUSTED_PROXIES` (IPs or IPv4 CIDRs), the nearest untrusted `X-Forwarded-For` hop. Behind `kubectl port-forward` every request comes from 127.0.0.1 inside the pod, so the page says the address is not available; put an ingress or reverse proxy that sets `X-Forwarded-For` in front of the console and list it to get real addresses. `GET /api/access?range=24h|7d|90d&vss=1&hideSelf=1` returns the rows.
 
 ## Issues and contributing
 

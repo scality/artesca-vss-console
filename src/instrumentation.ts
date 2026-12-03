@@ -25,6 +25,11 @@ export async function register() {
     return;
   }
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  // Stamp every request with its socket address (x-console-peer), for the
+  // access log: Next.js exposes no socket to the proxy or route handlers.
+  const { installPeerHeader } = await import("@/lib/client-address");
+  const http = await import("node:http");
+  installPeerHeader(http.Server.prototype);
   await import("../sentry.server.config");
 
   const { filterKnownUpstreamWarnings } = await import("@/lib/deprecation-filter");

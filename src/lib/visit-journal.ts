@@ -1,11 +1,15 @@
 // The visit journal: one JSON line per page view in the console's log, and the
 // same line (plus "tab seen" lines) in a monthly JSONL file on the data volume.
-// Imported by the proxy, so nothing here may be server-only.
+// Views and Start-VSS request transitions also go to the access log in SQLite
+// (`access-log.ts`) with the client address, which neither the log line nor the
+// JSONL file carries. Imported by the proxy, so nothing here may be server-only.
 //
 // Fail-safe by construction: `recordVisit` never throws, never awaits on the
 // request path, and a write that fails is logged at most once per ten minutes.
 import { appendFile, mkdir, readdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
+import { recordAccess, type AccessEntry } from "./access-log";
+import type { ClientAddress } from "./client-address";
 
 export interface VisitLine {
   /** ISO time. */
@@ -133,6 +137,25 @@ export interface RecordInput {
   via?: "document" | "navigation";
   ua: string;
   tab?: string;
+  /** The client address (`client-address.ts`); stored in the access log only, never in the log line or the JSONL file. */
+  address?: ClientAddress;
+}
+
+/**
+ * Writes one access-log row on the next turn of the event loop, off the request
+ * path. Never rejects; a failure is logged at most once per ten minutes.
+ */
+function storeAccess(entry: AccessEntry, now: Date): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(() => {
+      try {
+        recordAccess(entry, now);
+      } catch (err) {
+        warnOnce("access log write failed", err, now.getTime());
+      }
+      resolve();
+    });
+  });
 }
 
 /**
@@ -159,7 +182,25 @@ export function recordVisit(input: RecordInput, opts: { now?: Date; dir?: string
     if (line.kind === "view") logLine("info", "page view", { ...line });
 
     const dir = opts.dir ?? visitsDir();
-    return append(dir, line, now).then(
+    // An explicit `dir` is a test's journal-only override: the access log lives in
+    // the console's database under CONSOLE_DATA_DIR, not beside an arbitrary dir.
+    const stored =
+      line.kind === "view" && opts.dir === undefined
+        ? storeAccess(
+            {
+              time: line.time,
+              kind: "view",
+              page: line.page,
+              via: line.via,
+              ua: line.ua,
+              tab: line.tab,
+              address: input.address?.address,
+              addressSource: input.address?.source,
+            },
+            now,
+          )
+        : Promise.resolve();
+    const written = append(dir, line, now).then(
       () => line,
       (err) => {
         dirReady = null;
@@ -167,6 +208,7 @@ export function recordVisit(input: RecordInput, opts: { now?: Date; dir?: string
         return line;
       },
     );
+    return Promise.all([written, stored]).then(([l]) => l);
   } catch (err) {
     try {
       warnOnce("visit journal failed", err, Date.now());
@@ -222,7 +264,7 @@ export interface VssRequestLine {
  */
 export function recordVssRequest(
   entry: Omit<VssRequestLine, "time" | "kind">,
-  opts: { now?: Date; dir?: string } = {},
+  opts: { now?: Date; dir?: string; address?: ClientAddress | null } = {},
 ): Promise<VssRequestLine | null> {
   try {
     const now = opts.now ?? new Date();
@@ -230,7 +272,29 @@ export function recordVssRequest(
     for (const k of Object.keys(line) as (keyof VssRequestLine)[]) if (line[k] === undefined) delete line[k];
     logLine("info", "vss request", { ...line });
     const dir = opts.dir ?? visitsDir();
-    return append(dir, line, now).then(
+    // An explicit `dir` is a test's journal-only override (see `recordVisit`).
+    const stored: Promise<unknown> =
+      opts.dir !== undefined
+        ? Promise.resolve()
+        : (opts.address !== undefined ? Promise.resolve(opts.address) : requestAddress(line.state)).then((address) =>
+            storeAccess(
+              {
+                time: line.time,
+                kind: "vss-request",
+                page: line.page,
+                ua: line.ua,
+                tab: line.tab,
+                requestId: line.id,
+                state: line.state,
+                runId: line.runId,
+                message: line.message,
+                address: address?.address,
+                addressSource: address?.source,
+              },
+              now,
+            ),
+          );
+    const written = append(dir, line, now).then(
       () => line,
       (err) => {
         dirReady = null;
@@ -238,6 +302,7 @@ export function recordVssRequest(
         return line;
       },
     );
+    return Promise.all([written, stored]).then(([l]) => l);
   } catch (err) {
     try {
       warnOnce("visit journal failed", err, Date.now());
@@ -245,6 +310,22 @@ export function recordVssRequest(
       // nothing left to do
     }
     return Promise.resolve(null);
+  }
+}
+
+/**
+ * The address of the request that made a Start-VSS transition: read from the
+ * current request's headers (`next/headers`), so the request handlers pass
+ * nothing. `null` outside a request, and for `expired`, which whatever request
+ * read the list first only observed — its address is not the requester's.
+ */
+async function requestAddress(state: string): Promise<ClientAddress | null> {
+  if (state === "expired") return null;
+  try {
+    const [{ headers }, { clientAddress }] = await Promise.all([import("next/headers"), import("./client-address")]);
+    return clientAddress(await headers());
+  } catch {
+    return null;
   }
 }
 
