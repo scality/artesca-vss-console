@@ -16,7 +16,7 @@ const gpu = (index: number, utilGpu: number): GpuState => ({
 
 describe("busiestGpuHeadline", () => {
   it("returns null value/label with no GPUs reporting", () => {
-    expect(busiestGpuHeadline([])).toEqual({ value: null, label: null, perCard: "" });
+    expect(busiestGpuHeadline([])).toMatchObject({ value: null, label: null, perCard: "", secondary: "" });
   });
 
   it("headlines the busiest card, not an average across cards", () => {
@@ -49,5 +49,24 @@ describe("busiestGpuHeadline", () => {
     const headline = busiestGpuHeadline([gpu(0, 46.6)]);
     expect(headline.value).toBe(47);
     expect(headline.perCard).toBe("GPU 0 · 47%");
+  });
+});
+
+describe("busiestGpuHeadline — busy source and secondaries", () => {
+  it("names the tile GPU busy and carries the busiest card's tensor and GPU_UTIL", () => {
+    const h = busiestGpuHeadline([
+      { ...gpu(0, 51), utilSource: "gr_engine", tensorPct: 26, devUtilPct: 1.5 },
+    ]);
+    expect(h.tileLabel).toBe("GPU busy (2m avg)");
+    expect(h.value).toBe(51);
+    expect(h.secondary).toBe("tensor 26% · GPU_UTIL 2%");
+  });
+
+  it("labels the fallback when a card has no PROF fields, without repeating GPU_UTIL", () => {
+    const h = busiestGpuHeadline([
+      { ...gpu(0, 40), utilSource: "gpu_util", tensorPct: null, devUtilPct: 40 },
+    ]);
+    expect(h.tileLabel).toBe("GPU util (GPU_UTIL, no PROF fields) (2m avg)");
+    expect(h.secondary).toBe("");
   });
 });

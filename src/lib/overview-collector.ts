@@ -13,6 +13,7 @@ import { bucketStatsCached } from "@/lib/storage-substrate";
 import { bucketTotalsState } from "@/lib/storage/bucket-scan";
 import { s3BucketForRecordings, describeS3Error } from "@/lib/s3";
 import { promQuery, deviceValue, gpuIndices } from "@/lib/helpers/prometheus";
+import { collectGpuBusy, busyFieldsFor, busyIndexSeries } from "@/lib/gpu-busy";
 import { mediamtxListPaths } from "@/lib/helpers/mediamtx";
 import { vstListSensors } from "@/lib/helpers/vst";
 import type { OverviewSnapshot, GpuState, PodSummary } from "@/lib/types";
@@ -59,6 +60,7 @@ function parseNvidiaSmiCsv(out: string): GpuState[] {
       memoryUsedMiB: memUsed,
       memoryTotalMiB: memTotal || 1,
       utilGpu: parseFloat(cols[4]) || 0,
+      utilSource: "gpu_util",
       utilMem: memTotal > 0 ? (memUsed / memTotal) * 100 : 0,
       tempC: parseFloat(cols[5]) || 0,
       powerW: parseFloat(cols[6]) || 0,
@@ -127,11 +129,6 @@ async function collectK8sOverview(
 
   const gpus: GpuState[] = [];
   const gpuQueries = [
-    // GPU util is bursty on a frame-sampled VLM pipeline — a single scrape swings
-    // between 0% (idle between frame batches) and ~93% (inference burst). A 2-min
-    // rolling average reads honestly instead of latching onto whatever instant we
-    // sampled. (Range-vector fn in an instant query; preserves per-GPU labels.)
-    "avg_over_time(DCGM_FI_DEV_GPU_UTIL[2m])",
     "DCGM_FI_DEV_FB_USED",
     "DCGM_FI_DEV_FB_TOTAL",
     "DCGM_FI_DEV_GPU_TEMP",
@@ -141,18 +138,24 @@ async function collectK8sOverview(
     "DCGM_FI_DEV_FB_FREE",
   ] as const;
 
-  const gpuResults = await Promise.all(gpuQueries.map((q) => promQuery(q)));
+  // GPU busy is bursty on a frame-sampled VLM pipeline, so the tile reads a
+  // 2-min rolling average of the per-GPU deduplicated series (gpu-busy.ts).
+  const [gpuResults, busy] = await Promise.all([
+    Promise.all(gpuQueries.map((q) => promQuery(q))),
+    collectGpuBusy({ window: "2m" }),
+  ]);
 
   for (const r of gpuResults) {
     if (r.warning) warnings.push(r.warning);
   }
+  warnings.push(...busy.warnings);
 
-  const [utilRes, fbUsedRes, fbTotalRes, tempRes, powerRes, fbFreeRes] = gpuResults;
+  const [fbUsedRes, fbTotalRes, tempRes, powerRes, fbFreeRes] = gpuResults;
 
   // Per GPU index, never results[0] — same helpers stream-density.ts uses, so
   // the two collectors can't drift on how a multi-card node is keyed.
   const { indices, nameByGpu } = gpuIndices([
-    utilRes,
+    { results: busyIndexSeries(busy.byGpu) },
     fbUsedRes,
     fbTotalRes,
     tempRes,
@@ -172,7 +175,7 @@ async function collectK8sOverview(
       name: nameByGpu.get(gpuIdx) ?? `GPU ${gpuIdx}`,
       memoryUsedMiB: fbUsed,
       memoryTotalMiB: memTotal,
-      utilGpu: deviceValue(utilRes.results, gpuIdx),
+      ...busyFieldsFor(busy.byGpu, gpuIdx),
       utilMem: fbTotal > 0 ? (fbUsed / fbTotal) * 100 : 0,
       tempC: deviceValue(tempRes.results, gpuIdx),
       powerW: deviceValue(powerRes.results, gpuIdx),

@@ -25,6 +25,7 @@ import type {
   KafkaTopicState,
 } from "@/lib/types/pipeline";
 import { formatAge } from "@/lib/format-age";
+import { busyLabel, busySecondary } from "@/lib/gpu-busy-shared";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Sparkline ring buffer — module-level Map persists across panel open/close.
@@ -117,8 +118,14 @@ function GpuBlock({ gpu, note }: { gpu?: GpuStateShort; note?: string }) {
     <div className="mt-3 space-y-2">
       <p className="text-xs text-muted-foreground uppercase tracking-wide">{label}</p>
       <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
-        <span className="text-muted-foreground">Util</span>
+        <span className="text-muted-foreground">{gpu.utilSource === "gpu_util" ? "Util (GPU_UTIL)" : "Busy"}</span>
         <span>{gpu.utilPct}%</span>
+        {busySecondary(gpu) && (
+          <>
+            <span className="text-muted-foreground">Also</span>
+            <span className="text-muted-foreground">{busySecondary(gpu)}</span>
+          </>
+        )}
         <span className="text-muted-foreground">VRAM</span>
         <span>{gpu.memUsedGiB.toFixed(1)} / {gpu.memTotalGiB.toFixed(1)} GiB</span>
       </div>
@@ -205,10 +212,12 @@ function GpuSparklines({
     <div className="space-y-4 mt-1">
       <div>
         <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">
-          {label} — GPU utilisation
+          {label} — {busyLabel(gpu.utilSource)}
         </p>
         <Sparkline samples={utilSamples} gradientId={`${nodeId}-util-grad`} />
-        <p className="text-xs text-muted-foreground mt-0.5">{gpu.utilPct}% current</p>
+        <p className="text-xs text-muted-foreground mt-0.5">
+          {gpu.utilPct}% current{busySecondary(gpu) ? ` · ${busySecondary(gpu)}` : ""}
+        </p>
       </div>
       <div>
         <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">

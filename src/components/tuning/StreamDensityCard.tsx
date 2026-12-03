@@ -4,11 +4,16 @@ import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Activity, Gauge, Timer, Video, Zap, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { busyLabel, busySecondary, type GpuBusySource } from "@/lib/gpu-busy-shared";
 
 interface GpuDensity {
   index: number;
   name: string;
+  /** GPU busy, 2-min average (GR_ENGINE_ACTIVE × 100, or GPU_UTIL — utilSource). */
   utilPct: number;
+  utilSource?: GpuBusySource;
+  tensorPct?: number | null;
+  devUtilPct?: number | null;
   memUsedMiB: number;
   memTotalMiB: number;
 }
@@ -112,7 +117,12 @@ export function StreamDensityCard() {
         <Metric icon={Activity} label="Est. active streams" value={data?.estimatedActiveStreams != null ? String(data.estimatedActiveStreams) : "—"} sub={`${fmt(data?.reqPerSec ?? null, 2)} req/s × chunk`} />
         <Metric icon={Video} label="Streams the VLM sees" value={data?.activeStreams != null ? String(data.activeStreams) : "—"} sub="active_live_streams" />
         <Metric icon={Zap} label="Tokens/sec" value={fmt(data?.tokensPerSec ?? null, 0)} />
-        <Metric icon={Gauge} label="GPU util (busiest)" value={busiest ? `${Math.round(busiest.utilPct)}%` : "—"} sub={busiest ? `GPU ${busiest.index}` : undefined} />
+        <Metric
+          icon={Gauge}
+          label={`${busyLabel(busiest?.utilSource)} (busiest)`}
+          value={busiest ? `${Math.round(busiest.utilPct)}%` : "—"}
+          sub={busiest ? [`GPU ${busiest.index}`, busySecondary(busiest)].filter(Boolean).join(" · ") : undefined}
+        />
         <Metric icon={Gauge} label="GPU VRAM (busiest)" value={vramPct != null ? `${vramPct}%` : "—"} sub={busiest && busiest.memTotalMiB > 0 ? `GPU ${busiest.index} · ${Math.round(busiest.memUsedMiB / 1024)}/${Math.round(busiest.memTotalMiB / 1024)} GiB` : undefined} />
       </div>
 
@@ -131,7 +141,8 @@ export function StreamDensityCard() {
                 <span className="font-medium">GPU {g.index}</span>
                 <span className="text-muted-foreground truncate px-2">{g.name}</span>
                 <span className="tabular-nums">
-                  {Math.round(g.utilPct)}%
+                  {Math.round(g.utilPct)}% {g.utilSource === "gpu_util" ? "util (GPU_UTIL)" : "busy"}
+                  {g.tensorPct != null && ` · tensor ${Math.round(g.tensorPct)}%`}
                   {g.memTotalMiB > 0 &&
                     ` · ${Math.round(g.memUsedMiB / 1024)}/${Math.round(g.memTotalMiB / 1024)} GiB`}
                 </span>

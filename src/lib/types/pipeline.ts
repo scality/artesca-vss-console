@@ -2,6 +2,8 @@
 // Single source of truth for all pipeline-level types.
 // Frontend agents import from "@/lib/types/pipeline".
 
+import type { GpuBusySource } from "@/lib/gpu-busy-shared";
+
 export type PipelineHealth = "ok" | "warn" | "fail" | "unknown";
 
 // NodeType drives visual rendering on the topology canvas.
@@ -30,7 +32,11 @@ export interface PodState {
 
 export interface GpuStateShort {
   index: number;
+  /** GPU busy, 0-100 (see src/lib/gpu-busy.ts). */
   utilPct: number;
+  utilSource?: GpuBusySource;
+  tensorPct?: number | null;
+  devUtilPct?: number | null;
   memUsedGiB: number;
   memTotalGiB: number;
 }

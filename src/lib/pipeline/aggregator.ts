@@ -3,6 +3,7 @@ import "server-only";
 import { coreV1, listAllPodsInNs, runInPod, watchedNamespaces } from "@/lib/k8s";
 import { CLUSTER } from "@/lib/cluster-refs";
 import { promQuery } from "@/lib/helpers/prometheus";
+import { collectGpuBusy, busyFieldsFor, busyIndexSeries } from "@/lib/gpu-busy";
 import { getKafka } from "@/lib/kafka";
 import { mediamtxListPaths } from "@/lib/helpers/mediamtx";
 import { s3Endpoint } from "@/lib/s3";
@@ -190,15 +191,19 @@ interface GpuEntry {
 
 async function collectGpus(warnings: string[]): Promise<GpuEntry[]> {
   try {
-    const [utilRes, fbUsedRes, fbTotalRes] = await Promise.all([
-      withTimeout(promQuery("DCGM_FI_DEV_GPU_UTIL"), CALL_TIMEOUT_MS),
+    // Busy is read at the instant (no window): the topology sparklines are
+    // built client-side from successive snapshots.
+    const [busy, fbUsedRes, fbTotalRes] = await Promise.all([
+      withTimeout(collectGpuBusy(), CALL_TIMEOUT_MS),
       withTimeout(promQuery("DCGM_FI_DEV_FB_USED"), CALL_TIMEOUT_MS),
       withTimeout(promQuery("DCGM_FI_DEV_FB_TOTAL"), CALL_TIMEOUT_MS),
     ]);
 
-    for (const r of [utilRes, fbUsedRes, fbTotalRes]) {
+    for (const r of [fbUsedRes, fbTotalRes]) {
       if (r.warning) warnings.push(r.warning);
     }
+    warnings.push(...busy.warnings);
+    const utilRes = { results: busyIndexSeries(busy.byGpu) };
 
     const gpuIndexSet = new Set<string>();
     for (const r of [utilRes, fbUsedRes, fbTotalRes]) {
@@ -212,7 +217,7 @@ async function collectGpus(warnings: string[]): Promise<GpuEntry[]> {
 
     const entries: GpuEntry[] = [];
     for (const gpuIdx of gpuIndexSet) {
-      const getVal = (res: typeof utilRes) => {
+      const getVal = (res: typeof fbUsedRes) => {
         const found = res.results.find(
           (r) => (r.metric["gpu"] ?? r.metric["GPU"]) === gpuIdx
         );
@@ -224,11 +229,13 @@ async function collectGpus(warnings: string[]): Promise<GpuEntry[]> {
       const idx = parseInt(gpuIdx, 10);
       const nodeId = GPU_INDEX_TO_NODE[idx] ?? "unknown";
 
+      const { utilGpu, ...busyRest } = busyFieldsFor(busy.byGpu, gpuIdx);
       entries.push({
         nodeId,
         gpu: {
           index: idx,
-          utilPct: getVal(utilRes),
+          utilPct: Math.round(utilGpu),
+          ...busyRest,
           memUsedGiB: fbUsed / 1024,
           memTotalGiB: (fbTotal || 1) / 1024,
         },

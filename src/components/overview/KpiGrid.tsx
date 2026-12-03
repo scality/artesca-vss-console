@@ -113,11 +113,15 @@ export function KpiGrid({ data }: KpiGridProps) {
       />
 
       <KpiCard
-        label="GPU Util (2m avg)"
+        label={gpuHeadline.tileLabel}
         value={
           gpuHeadline.label ? `${gpuHeadline.label} · ${gpuHeadline.value}%` : "—"
         }
-        sub={gpuHeadline.perCard || "no GPUs reporting"}
+        sub={
+          gpuHeadline.perCard
+            ? [gpuHeadline.perCard, gpuHeadline.secondary].filter(Boolean).join(" · ")
+            : "no GPUs reporting"
+        }
         trend={
           gpuHeadline.value === null
             ? "flat"

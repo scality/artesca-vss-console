@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { promQuery } from "@/lib/helpers/prometheus";
+import { collectGpuBusy, busyFieldsFor, busyIndexSeries } from "@/lib/gpu-busy";
 import type { GpuState } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -19,6 +20,7 @@ function parseNvidiaSmiCsv(out: string): GpuState[] {
       memoryUsedMiB: memUsed,
       memoryTotalMiB: memTotal || 1,
       utilGpu: parseFloat(cols[4]) || 0,
+      utilSource: "gpu_util",
       utilMem: memTotal > 0 ? (memUsed / memTotal) * 100 : 0,
       tempC: parseFloat(cols[5]) || 0,
       powerW: parseFloat(cols[6]) || 0,
@@ -35,17 +37,19 @@ export async function GET() {
 
   const warnings: string[] = [];
 
-  const [utilRes, fbUsedRes, fbTotalRes, tempRes, powerRes] = await Promise.all([
-    promQuery("DCGM_FI_DEV_GPU_UTIL"),
+  const [busy, fbUsedRes, fbTotalRes, tempRes, powerRes] = await Promise.all([
+    collectGpuBusy({ window: "2m" }),
     promQuery("DCGM_FI_DEV_FB_USED"),
     promQuery("DCGM_FI_DEV_FB_TOTAL"),
     promQuery("DCGM_FI_DEV_GPU_TEMP"),
     promQuery("DCGM_FI_DEV_POWER_USAGE"),
   ]);
 
-  for (const r of [utilRes, fbUsedRes, fbTotalRes, tempRes, powerRes]) {
+  for (const r of [fbUsedRes, fbTotalRes, tempRes, powerRes]) {
     if (r.warning) warnings.push(r.warning);
   }
+  warnings.push(...busy.warnings);
+  const utilRes = { results: busyIndexSeries(busy.byGpu) };
 
   const gpuIndexSet = new Set<string>();
   const nameMap = new Map<string, string>();
@@ -67,7 +71,7 @@ export async function GET() {
   const gpus: GpuState[] = [];
 
   for (const gpuIdx of gpuIndexSet) {
-    const getVal = (res: typeof utilRes) => {
+    const getVal = (res: typeof fbUsedRes) => {
       const found = res.results.find(
         (r) => (r.metric["gpu"] ?? r.metric["GPU"]) === gpuIdx
       );
@@ -82,7 +86,7 @@ export async function GET() {
       name: nameMap.get(gpuIdx) ?? `GPU ${gpuIdx}`,
       memoryUsedMiB: fbUsed,
       memoryTotalMiB: fbTotal || 1,
-      utilGpu: getVal(utilRes),
+      ...busyFieldsFor(busy.byGpu, gpuIdx),
       utilMem: fbTotal > 0 ? (fbUsed / fbTotal) * 100 : 0,
       tempC: getVal(tempRes),
       powerW: getVal(powerRes),

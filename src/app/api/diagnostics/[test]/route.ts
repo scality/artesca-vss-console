@@ -92,7 +92,9 @@ export const POST = withRequestContext(async function (
         const lines = snapshot.gpus.map((g) =>
           `GPU ${g.index} (${g.name || "unknown"})  ` +
           `mem=${g.memUsedMiB}/${g.memTotalMiB} MiB  ` +
-          `util=${g.utilGpu}%  temp=${g.tempC}C  power=${g.powerW}W  ` +
+          `busy=${g.utilGpu.toFixed(1)}% (${g.utilSource === "gpu_util" ? "GPU_UTIL, no PROF fields" : "GR_ENGINE_ACTIVE"})  ` +
+          `tensor=${g.tensorPct == null ? "n/a" : `${g.tensorPct.toFixed(1)}%`}  ` +
+          `GPU_UTIL=${g.devUtilPct == null ? "n/a" : `${g.devUtilPct.toFixed(1)}%`}  temp=${g.tempC}C  power=${g.powerW}W  ` +
           `workloads=${g.workloads.length}`
         );
         stdout = lines.join("\n");

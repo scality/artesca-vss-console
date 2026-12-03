@@ -207,7 +207,7 @@ export function KioskHero({
           label={gpu ? shortGpuName(gpu.name) : "GPU"}
           sub={
             gpu
-              ? `VRAM resident · ${Math.round(gpu.utilGpu)}% compute · ${Math.round(gpu.tempC)}°C`
+              ? `VRAM resident · ${Math.round(gpu.utilGpu)}% ${gpu.utilSource === "gpu_util" ? "util" : "busy"} · ${Math.round(gpu.tempC)}°C`
               : "no GPU detected"
           }
           href="/topology"

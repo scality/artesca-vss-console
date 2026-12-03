@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Cloud, Loader2 } from "lucide-react";
+import { busySecondary } from "@/lib/gpu-busy-shared";
 import type {
   GpuAllocationSnapshot,
   GpuAllocation,
@@ -174,7 +175,10 @@ function GpuRow({ gpu, perWorkload }: { gpu: GpuAllocation; perWorkload: boolean
           <span className="ml-2 text-sm font-semibold truncate">{gpu.name}</span>
         </div>
         <div className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums shrink-0">
-          <span>{Math.round(gpu.utilGpu)}% util</span>
+          <span title={busySecondary(gpu) || undefined}>
+            {Math.round(gpu.utilGpu)}% {gpu.utilSource === "gpu_util" ? "util (GPU_UTIL)" : "busy"}
+          </span>
+          {gpu.tensorPct != null && <span>tensor {Math.round(gpu.tensorPct)}%</span>}
           <span>{Math.round(gpu.tempC)}°C</span>
           <span>{Math.round(gpu.powerW)} W</span>
         </div>

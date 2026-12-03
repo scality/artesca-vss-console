@@ -1,5 +1,6 @@
 import type { GpuState } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { busyLabel, busySecondary } from "@/lib/gpu-busy-shared";
 
 interface GpuCardProps {
   gpu: GpuState;
@@ -76,10 +77,10 @@ export function GpuCard({ gpu }: GpuCardProps) {
         </span>
       </div>
 
-      {/* GPU Utilization */}
+      {/* GPU busy (GR engine active); GPU_UTIL only as a secondary */}
       <div className="space-y-1">
         <div className="flex justify-between text-xs text-muted-foreground">
-          <span>GPU</span>
+          <span>{busyLabel(gpu.utilSource)}</span>
           <span className="tabular-nums font-medium text-foreground">
             {Math.round(gpu.utilGpu)}%
           </span>
@@ -90,6 +91,9 @@ export function GpuCard({ gpu }: GpuCardProps) {
           warnAt={80}
           critAt={95}
         />
+        {busySecondary(gpu) && (
+          <p className="text-xs text-muted-foreground tabular-nums">{busySecondary(gpu)}</p>
+        )}
       </div>
 
       {/* Memory */}

@@ -2,6 +2,7 @@
 // Data model as defined in docs/console-design.md — verbatim interface definitions.
 
 import type { BucketTotalsState } from "@/lib/storage/bucket-scan";
+import type { GpuBusySource } from "@/lib/gpu-busy-shared";
 import type { ScenarioMulti } from "@/lib/purchase-judge";
 
 export type Health = "ok" | "warn" | "fail" | "unknown";
@@ -120,7 +121,14 @@ export interface GpuState {
   name: string; // "NVIDIA L4" | "NVIDIA L40S"
   memoryUsedMiB: number;
   memoryTotalMiB: number;
-  utilGpu: number; // 0-100
+  /** GPU busy, 0-100: DCGM_FI_PROF_GR_ENGINE_ACTIVE × 100, or GPU_UTIL when
+   *  `utilSource` is "gpu_util" (see src/lib/gpu-busy.ts). */
+  utilGpu: number;
+  utilSource?: GpuBusySource;
+  /** DCGM_FI_PROF_PIPE_TENSOR_ACTIVE × 100; null when not emitted. */
+  tensorPct?: number | null;
+  /** DCGM_FI_DEV_GPU_UTIL, a labelled secondary; null when not emitted. */
+  devUtilPct?: number | null;
   utilMem: number;
   tempC: number;
   powerW: number;

@@ -1,6 +1,7 @@
 import "server-only";
 import type { CoreV1Api } from "@kubernetes/client-node";
 import { promQuery, gpuIndexOf, deviceValue } from "@/lib/helpers/prometheus";
+import { collectGpuBusy, busyFieldsFor, busyIndexSeries, type GpuBusySource } from "@/lib/gpu-busy";
 import { coreV1, listAllPodsInNs, watchedNamespaces, resolveEnvValue } from "@/lib/k8s";
 import { createLogger } from "@/lib/logger";
 import { isHostedClaudeBaseUrl } from "@/lib/agent-presets";
@@ -67,7 +68,11 @@ export interface GpuAllocation {
    *  legitimate capacity. */
   memTotalMiB: number;
   memUsedMiB: number;
+  /** GPU busy, 0-100, 2-min average (see src/lib/gpu-busy.ts). */
   utilGpu: number;
+  utilSource: GpuBusySource;
+  tensorPct: number | null;
+  devUtilPct: number | null;
   tempC: number;
   powerW: number;
   workloads: GpuWorkload[];
@@ -403,10 +408,10 @@ async function resolveRemoteModels(
 export async function collectGpuAllocation(): Promise<GpuAllocationSnapshot> {
   const warnings: string[] = [];
 
-  const [fbUsed, fbTotal, util, temp, power, fbFree] = await Promise.all([
+  const [fbUsed, fbTotal, busy, temp, power, fbFree] = await Promise.all([
     promQuery("DCGM_FI_DEV_FB_USED"),
     promQuery("DCGM_FI_DEV_FB_TOTAL"),
-    promQuery("DCGM_FI_DEV_GPU_UTIL"),
+    collectGpuBusy({ window: "2m" }),
     promQuery("DCGM_FI_DEV_GPU_TEMP"),
     promQuery("DCGM_FI_DEV_POWER_USAGE"),
     // Some DCGM exporter builds emit FB_FREE but not FB_TOTAL — derive total
@@ -414,9 +419,11 @@ export async function collectGpuAllocation(): Promise<GpuAllocationSnapshot> {
     // overview-collector.ts, which the per-GPU KPI card reads from).
     promQuery("DCGM_FI_DEV_FB_FREE"),
   ]);
-  for (const r of [fbUsed, fbTotal, util, temp, power, fbFree]) {
+  for (const r of [fbUsed, fbTotal, temp, power, fbFree]) {
     if (r.warning) warnings.push(r.warning);
   }
+  warnings.push(...busy.warnings);
+  const util = { results: busyIndexSeries(busy.byGpu) };
 
   // Discover GPU indices + model name from any series.
   const gpuIndices = new Set<string>();
@@ -471,7 +478,7 @@ export async function collectGpuAllocation(): Promise<GpuAllocationSnapshot> {
       name: nameByGpu.get(gpuIdx) ?? `GPU ${gpuIdx}`,
       memTotalMiB,
       memUsedMiB,
-      utilGpu: deviceValue(util.results, gpuIdx),
+      ...busyFieldsFor(busy.byGpu, gpuIdx),
       tempC: deviceValue(temp.results, gpuIdx),
       powerW: deviceValue(power.results, gpuIdx),
       workloads,

@@ -24,6 +24,7 @@ const OverviewSnapshotSchema = z.object({
         memoryUsedMiB: z.number(),
         memoryTotalMiB: z.number(),
         utilGpu: z.number(),
+        utilSource: z.enum(["gr_engine", "gpu_util"]).optional(),
         name: z.string(),
       })
     )
@@ -61,7 +62,12 @@ export default function TuningPage() {
     if (!overviewData?.gpus?.length) return null;
     const gpu = overviewData.gpus[0];
     const pct = Math.round((gpu.memoryUsedMiB / gpu.memoryTotalMiB) * 100);
-    return { name: gpu.name, pct, utilGpu: gpu.utilGpu };
+    return {
+      name: gpu.name,
+      pct,
+      utilGpu: Math.round(gpu.utilGpu),
+      utilWord: gpu.utilSource === "gpu_util" ? "util (GPU_UTIL)" : "busy",
+    };
   }, [overviewData]);
 
   return (
@@ -91,7 +97,7 @@ export default function TuningPage() {
                   {gpuPressure.name} GPU
                 </p>
                 <p className="font-mono">
-                  {gpuPressure.pct}% VRAM · {gpuPressure.utilGpu}% util
+                  {gpuPressure.pct}% VRAM · {gpuPressure.utilGpu}% {gpuPressure.utilWord}
                   {gpuPressure.pct > 85 && (
                     <span className="ml-2 text-amber-700 text-xs">
                       <AlertTriangle className="inline h-3 w-3 mr-0.5" />

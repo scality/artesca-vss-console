@@ -1,5 +1,11 @@
 import "server-only";
 import { promQuery, deviceValue, gpuIndices } from "@/lib/helpers/prometheus";
+import { collectGpuBusy, busyFieldsFor, busyIndexSeries, type GpuBusy, type GpuBusySource } from "@/lib/gpu-busy";
+
+function busyDensityFields(byGpu: Map<string, GpuBusy>, idx: string) {
+  const { utilGpu, ...rest } = busyFieldsFor(byGpu, idx);
+  return { utilPct: utilGpu, ...rest };
+}
 
 /** One physical GPU's live load, named by its DCGM index. */
 export interface GpuDensity {
@@ -7,7 +13,11 @@ export interface GpuDensity {
   index: number;
   /** DCGM `modelName`, or `GPU <index>` when the exporter omitted it. */
   name: string;
+  /** GPU busy, 0-100, 2-min average (see src/lib/gpu-busy.ts). */
   utilPct: number;
+  utilSource: GpuBusySource;
+  tensorPct: number | null;
+  devUtilPct: number | null;
   memUsedMiB: number;
   /** 0 when DCGM exposed neither FB_TOTAL nor FB_USED+FB_FREE for this index —
    *  callers must guard the percentage math rather than divide by it. */
@@ -71,7 +81,7 @@ export async function collectStreamDensity(
   // only works while it carries `metalk8s.scality.com/monitor: ""`.
   // `vlm_latency_seconds` has an `le="1.0"` bucket, so the fraction over one
   // second comes straight off the histogram.
-  const [reqRate, over1s, p95, tokens, streams, gpuUtil, gpuUsed, gpuTotal, gpuFree] =
+  const [reqRate, over1s, p95, tokens, streams, busy, gpuUsed, gpuTotal, gpuFree] =
     await Promise.all([
       promQuery("sum(rate(vlm_latency_seconds_count[5m]))"),
       promQuery(
@@ -80,7 +90,7 @@ export async function collectStreamDensity(
       promQuery("histogram_quantile(0.95, sum(rate(vlm_latency_seconds_bucket[5m])) by (le))"),
       promQuery("sum(rate(vlm_output_tokens_per_chunk_tokens_sum[5m]))"),
       promQuery("sum(active_live_streams)"),
-      promQuery("DCGM_FI_DEV_GPU_UTIL"),
+      collectGpuBusy({ window: "2m" }),
       promQuery("DCGM_FI_DEV_FB_USED"),
       promQuery("DCGM_FI_DEV_FB_TOTAL"),
       // Some DCGM builds emit FB_FREE but not FB_TOTAL — derive the total from
@@ -88,9 +98,11 @@ export async function collectStreamDensity(
       promQuery("DCGM_FI_DEV_FB_FREE"),
     ]);
 
-  for (const r of [reqRate, over1s, p95, tokens, streams, gpuUtil, gpuUsed, gpuTotal, gpuFree]) {
+  for (const r of [reqRate, over1s, p95, tokens, streams, gpuUsed, gpuTotal, gpuFree]) {
     if (r.warning) warnings.push(r.warning);
   }
+  warnings.push(...busy.warnings);
+  const gpuUtil = { results: busyIndexSeries(busy.byGpu) };
 
   const reqPerSec = parseSingle(reqRate);
   const pctOver1s = parseSingle(over1s);
@@ -108,7 +120,7 @@ export async function collectStreamDensity(
     return {
       index: parseInt(idx, 10) || 0,
       name: nameByGpu.get(idx) ?? `GPU ${idx}`,
-      utilPct: deviceValue(gpuUtil.results, idx),
+      ...busyDensityFields(busy.byGpu, idx),
       memUsedMiB,
       memTotalMiB,
     };
