@@ -1,7 +1,7 @@
-// The facts ISV-ARCH-05 and ISV-ARCH-06 print, extracted from this repository.
+// The facts ISV-ARCH-06 prints, extracted from this repository.
 //
-// One definition, imported by both the test that guards the sheets and the
-// script that re-pins them. Two copies of "what the sheets print" would drift,
+// One definition, imported by both the test that guards the sheet and the
+// script that re-pins it. Two copies of "what the sheet prints" would drift,
 // and the direction it drifts is a test that passes while the sheet is wrong.
 
 import { execFileSync } from 'node:child_process';
@@ -23,28 +23,12 @@ export function dump(script, reactServer = false) {
 }
 
 /**
- * A summary, not the whole model: pinning every route path would redden on a
- * rename that changes nothing either sheet draws, and a test that cries wolf
- * gets deleted — which leaves the sheets unguarded, the state this exists to
- * end.
+ * A summary, not the whole model: pinning every value would redden on a change
+ * the sheet does not draw, and a test that cries wolf gets deleted — which
+ * leaves the sheet unguarded, the state this exists to end.
  */
-export function summarise(model, flow) {
+export function summarise(flow) {
   return {
-    console: {
-      pageCount: model.pageCount,
-      navGroups: model.nav.length,
-      navEntries: model.nav.reduce((a, g) => a + g.routes.length, 0),
-      navLabels: model.nav.map(g => g.label),
-      kioskHidden: [...model.kiosk.hidden].sort(),
-      kioskAllowed: [...model.kiosk.allowed].sort(),
-      apiRoutes: model.api.length,
-      mutatingCount: model.mutatingCount,
-      guardedCount: model.guardedCount,
-      backendCounts: model.backendCounts,
-      configStoreKeys: Object.keys(model.configStore).sort(),
-      guardExempt: Object.keys(model.guardExempt).sort(),
-      orphaned: [...model.orphaned].sort(),
-    },
     flow: {
       namespace: flow.namespace,
       stages: flow.stages.length,
@@ -58,4 +42,4 @@ export function summarise(model, flow) {
 }
 
 /** The live summary, read from source. */
-export const liveSummary = () => summarise(dump('dump-model.mjs'), dump('dump-flow.mjs', true));
+export const liveSummary = () => summarise(dump('dump-flow.mjs', true));

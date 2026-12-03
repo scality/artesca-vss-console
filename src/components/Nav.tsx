@@ -124,9 +124,9 @@ export function Nav() {
         );
       })}
       {/* The sibling app that switches the box's GPUs between VSS and the LLM.
-          Outside NAV_GROUPS on purpose: it is not a console page, and the
-          ISV-ARCH-05 generator reads NAV_GROUPS as the page list. Shown in
-          every box mode, and only when AI_FACTORY_URL is set. */}
+          Outside NAV_GROUPS on purpose: it is not a console page, and
+          NAV_GROUPS is the page list. Shown in every box mode, and only when
+          AI_FACTORY_URL is set. */}
       {aiFactoryUrl && (
         <div className="mt-2 border-t border-border pt-2">
           <a
