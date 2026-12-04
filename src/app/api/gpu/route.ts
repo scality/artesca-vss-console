@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { promQuery } from "@/lib/helpers/prometheus";
 import { collectGpuBusy, busyFieldsFor, busyIndexSeries } from "@/lib/gpu-busy";
+import { collectGpuClocks } from "@/lib/gpu-clock";
 import type { GpuState } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -37,8 +38,9 @@ export async function GET() {
 
   const warnings: string[] = [];
 
-  const [busy, fbUsedRes, fbTotalRes, tempRes, powerRes] = await Promise.all([
+  const [busy, clocks, fbUsedRes, fbTotalRes, tempRes, powerRes] = await Promise.all([
     collectGpuBusy({ window: "2m" }),
+    collectGpuClocks(),
     promQuery("DCGM_FI_DEV_FB_USED"),
     promQuery("DCGM_FI_DEV_FB_TOTAL"),
     promQuery("DCGM_FI_DEV_GPU_TEMP"),
@@ -48,7 +50,7 @@ export async function GET() {
   for (const r of [fbUsedRes, fbTotalRes, tempRes, powerRes]) {
     if (r.warning) warnings.push(r.warning);
   }
-  warnings.push(...busy.warnings);
+  warnings.push(...busy.warnings, ...clocks.warnings);
   const utilRes = { results: busyIndexSeries(busy.byGpu) };
 
   const gpuIndexSet = new Set<string>();
@@ -90,6 +92,7 @@ export async function GET() {
       utilMem: fbTotal > 0 ? (fbUsed / fbTotal) * 100 : 0,
       tempC: getVal(tempRes),
       powerW: getVal(powerRes),
+      ...clocks.forGpu(gpuIdx),
       processes: [],
     });
   }

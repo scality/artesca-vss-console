@@ -5,6 +5,7 @@ import type { HeroExtras } from "@/lib/hero-collector";
 import { formatBytes } from "@/lib/format-bytes";
 import { floorPrefix, hasBucketTotals } from "@/lib/storage/bucket-scan";
 import { formatAge } from "@/lib/format-age";
+import { gpuHeat, worstGpuHeat } from "@/lib/gpu-heat";
 
 /**
  * KioskHero — the showroom story hero shown at `/?mode=kiosk`.
@@ -36,14 +37,32 @@ function shortGpuName(name: string): string {
     .trim();
 }
 
+/** The heat state in audience words, appended to the compute tile's sub-line:
+ *  "throttled (heat)" rather than a clock figure. Empty while cool or warm. */
+function kioskHeatNote(g: OverviewSnapshot["gpus"][number]): string {
+  const h = gpuHeat(g);
+  switch (h.state) {
+    case "throttled":
+      return " · throttled (heat)";
+    case "hot":
+      return " · hot";
+    case "overheating":
+      return " · overheating";
+    case "hw_slowdown":
+      return " · hardware slowdown";
+    default:
+      return "";
+  }
+}
+
 /** Kiosk verdict — worst-of the audience-meaningful signals only (no plumbing). */
 function heroVerdict(overview: OverviewSnapshot): H {
   const signals: H[] = [];
   signals.push(overview.nim.ready ? "ok" : "warn");
-  if (overview.gpus.length > 0) {
-    const maxTemp = Math.max(...overview.gpus.map((g) => g.tempC));
-    signals.push(maxTemp >= 85 ? "fail" : maxTemp >= 70 ? "warn" : "ok");
-  }
+  // A hot card the driver is slowing down is a warning; red only for a
+  // hardware slowdown or overheating (src/lib/gpu-heat.ts).
+  const heat = worstGpuHeat(overview.gpus);
+  if (heat) signals.push(heat.health);
   const { pathsReady, pathsTotal } = overview.cameraSim;
   if (pathsTotal > 0) {
     signals.push(pathsReady === 0 ? "fail" : pathsReady < pathsTotal ? "warn" : "ok");
@@ -207,7 +226,7 @@ export function KioskHero({
           label={gpu ? shortGpuName(gpu.name) : "GPU"}
           sub={
             gpu
-              ? `VRAM resident · ${Math.round(gpu.utilGpu)}% ${gpu.utilSource === "gpu_util" ? "util" : "busy"} · ${Math.round(gpu.tempC)}°C`
+              ? `VRAM resident · ${Math.round(gpu.utilGpu)}% ${gpu.utilSource === "gpu_util" ? "util" : "busy"} · ${Math.round(gpu.tempC)}°C${kioskHeatNote(gpu)}`
               : "no GPU detected"
           }
           href="/topology"

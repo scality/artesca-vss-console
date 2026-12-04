@@ -1,6 +1,7 @@
 import type { GpuState } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { busyLabel, busySecondary } from "@/lib/gpu-busy-shared";
+import { gpuHeat } from "@/lib/gpu-heat";
 
 interface GpuCardProps {
   gpu: GpuState;
@@ -49,8 +50,7 @@ export function GpuCard({ gpu }: GpuCardProps) {
       ? Math.round((gpu.memoryUsedMiB / gpu.memoryTotalMiB) * 100)
       : 0;
 
-  const isCritTemp = gpu.tempC >= 85;
-  const isWarnTemp = !isCritTemp && gpu.tempC >= 70;
+  const heat = gpuHeat(gpu);
 
   return (
     <div className="rounded-lg border border-border bg-card p-4 space-y-3">
@@ -64,16 +64,21 @@ export function GpuCard({ gpu }: GpuCardProps) {
           </p>
         </div>
         <span
+          data-testid="gpu-heat"
+          data-health={heat.health}
           className={cn(
-            "text-xs font-medium tabular-nums",
-            isCritTemp
+            "text-right text-xs font-medium tabular-nums",
+            heat.health === "fail"
               ? "text-brand-red"
-              : isWarnTemp
+              : heat.health === "warn"
                 ? "text-amber-700"
                 : "text-muted-foreground"
           )}
         >
           {gpu.tempC}°C
+          {heat.state !== "cool" && heat.state !== "warm" && (
+            <span className="block font-normal">{heat.detail}</span>
+          )}
         </span>
       </div>
 

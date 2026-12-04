@@ -135,6 +135,9 @@ export const GpuStateSchema = z.object({
   utilMem: z.number().min(0).max(100),
   tempC: z.number(),
   powerW: z.number().nonnegative(),
+  smClockMHz: z.number().nonnegative().nullable().optional(),
+  smClockMaxMHz: z.number().nonnegative().nullable().optional(),
+  clockEventReasons: z.number().int().nonnegative().nullable().optional(),
   processes: z.array(GpuProcessSchema),
 });
 

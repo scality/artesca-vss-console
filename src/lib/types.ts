@@ -132,6 +132,12 @@ export interface GpuState {
   utilMem: number;
   tempC: number;
   powerW: number;
+  /** DCGM_FI_DEV_SM_CLOCK, 1-min average (MHz); null when not emitted. */
+  smClockMHz?: number | null;
+  /** Highest SM clock in the last 24 h (MHz), the throttle reference. */
+  smClockMaxMHz?: number | null;
+  /** Clock-event reason bitmask; null unless the exporter emits it. */
+  clockEventReasons?: number | null;
   processes: Array<{ pid: number; name: string; memMiB: number }>;
 }
 

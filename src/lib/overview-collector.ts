@@ -14,6 +14,7 @@ import { bucketTotalsState } from "@/lib/storage/bucket-scan";
 import { s3BucketForRecordings, describeS3Error } from "@/lib/s3";
 import { promQuery, deviceValue, gpuIndices } from "@/lib/helpers/prometheus";
 import { collectGpuBusy, busyFieldsFor, busyIndexSeries } from "@/lib/gpu-busy";
+import { collectGpuClocks } from "@/lib/gpu-clock";
 import { mediamtxListPaths } from "@/lib/helpers/mediamtx";
 import { vstListSensors } from "@/lib/helpers/vst";
 import type { OverviewSnapshot, GpuState, PodSummary } from "@/lib/types";
@@ -140,15 +141,16 @@ async function collectK8sOverview(
 
   // GPU busy is bursty on a frame-sampled VLM pipeline, so the tile reads a
   // 2-min rolling average of the per-GPU deduplicated series (gpu-busy.ts).
-  const [gpuResults, busy] = await Promise.all([
+  const [gpuResults, busy, clocks] = await Promise.all([
     Promise.all(gpuQueries.map((q) => promQuery(q))),
     collectGpuBusy({ window: "2m" }),
+    collectGpuClocks(),
   ]);
 
   for (const r of gpuResults) {
     if (r.warning) warnings.push(r.warning);
   }
-  warnings.push(...busy.warnings);
+  warnings.push(...busy.warnings, ...clocks.warnings);
 
   const [fbUsedRes, fbTotalRes, tempRes, powerRes, fbFreeRes] = gpuResults;
 
@@ -179,6 +181,7 @@ async function collectK8sOverview(
       utilMem: fbTotal > 0 ? (fbUsed / fbTotal) * 100 : 0,
       tempC: deviceValue(tempRes.results, gpuIdx),
       powerW: deviceValue(powerRes.results, gpuIdx),
+      ...clocks.forGpu(gpuIdx),
       processes: [],
     });
   }

@@ -1,5 +1,6 @@
 import type { OverviewSnapshot } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { worstGpuHeat } from "@/lib/gpu-heat";
 
 type H = "ok" | "warn" | "fail";
 
@@ -63,13 +64,15 @@ function buildSignals(overview: OverviewSnapshot, warningCount: number): Signal[
     detail: overview.nim.ready ? "ready" : `warming ${overview.nim.warmupPct}%`,
   });
 
-  if (overview.gpus.length > 0) {
+  const heat = worstGpuHeat(overview.gpus);
+  if (heat) {
     const maxTemp = Math.max(...overview.gpus.map((g) => g.tempC));
-    const health: H = maxTemp >= 85 ? "fail" : maxTemp >= 70 ? "warn" : "ok";
     signals.push({
       label: "GPU",
-      health,
-      detail: `${overview.gpus.length} GPU${overview.gpus.length !== 1 ? "s" : ""}, max ${maxTemp}°C`,
+      health: heat.health,
+      detail:
+        `${overview.gpus.length} GPU${overview.gpus.length !== 1 ? "s" : ""}, max ${maxTemp}°C` +
+        (heat.detail ? ` · ${heat.detail}` : ""),
     });
   }
 
