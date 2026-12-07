@@ -143,8 +143,9 @@ export async function PUT(
     await ctx.store.upsertCamera(ctx.instance, next, updatedBy);
 
     // Apply the recording on/off change to the VST so recording actually
-    // stops/starts (not just the persisted policy). Best-effort: a VST
-    // warning is surfaced but does not fail the config-store write.
+    // stops/starts (not just the persisted policy). setRecording resolves the
+    // camera's sensor UUID itself. Best-effort: a VST warning is surfaced but
+    // does not fail the config-store write.
     const warnings: string[] = [];
     if (recording !== undefined && recording !== null) {
       const vst = await setRecording(id, recording.enabled, existing.rtspUrl);

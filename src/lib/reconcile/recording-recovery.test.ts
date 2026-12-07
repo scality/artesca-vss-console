@@ -129,7 +129,8 @@ describe("recoverStalledRecording", () => {
     const summary = await recoverStalledRecording({ ...deps, now: () => 150 }); // > 100ms threshold
 
     expect(rearm).toHaveBeenCalledTimes(1);
-    expect(rearm).toHaveBeenCalledWith("cam-1", "rtsp://cam/cam-1", "cam-1");
+    // First attempt on an online sensor: in place on the same UUID.
+    expect(rearm).toHaveBeenCalledWith("cam-1", "rtsp://cam/cam-1", "cam-1", { reRegister: false });
     expect(summary.reArmed).toEqual(["cam-1"]);
     expect(summary.outcomes[0].outcome).toBe("rearmed");
     expect(summary.outcomes[0].attempts).toBe(1);
@@ -232,10 +233,10 @@ describe("recoverStalledRecording", () => {
     expect(getRecoveryStates().size).toBe(0);
   });
 
-  it("skips the re-arm when no rtspUrl is known for the sensor", async () => {
+  it("skips the re-arm when the desired camera has no rtspUrl", async () => {
     const rearm = vi.fn(async () => ({ ok: true, warnings: [] as string[] }));
     const probe = statusMap({ "cam-1": "not-recording" });
-    const deps = { sensors: [mkSensor("cam-1")], desired: [], probe, rearm, config: CONFIG }; // no desired entry
+    const deps = { sensors: [mkSensor("cam-1")], desired: [mkCamera("cam-1", "")], probe, rearm, config: CONFIG };
 
     await recoverStalledRecording({ ...deps, now: () => 0 });
     const summary = await recoverStalledRecording({ ...deps, now: () => 150 });
@@ -627,7 +628,8 @@ describe("recoverStalledRecording — offline sensors whose source answers", () 
       sensors, desired, probe: allProbe([], "unknown"), rearm: fns.rearm, sourceAnswers, now: () => 2_000, config: cfg,
     });
     expect(second.reArmed).toEqual(["cam-a"]);
-    expect(fns.rearm).toHaveBeenCalledWith("cam-a", "rtsp://cam/cam-a", expect.any(String));
+    // An offline sensor is re-registered: that is what brings VST's offline mark back.
+    expect(fns.rearm).toHaveBeenCalledWith("cam-a", "rtsp://cam/cam-a", expect.any(String), { reRegister: true });
     expect(sourceAnswers).toHaveBeenCalledWith("rtsp://cam/cam-a");
   });
 
@@ -660,5 +662,46 @@ describe("recoverStalledRecording — offline sensors whose source answers", () 
     });
     expect(probe).not.toHaveBeenCalled();
     expect(summary.outcomes).toEqual([]);
+  });
+});
+
+describe("recoverStalledRecording — cameras only, same-id first", () => {
+  beforeEach(() => _resetRecoveryStateForTests());
+
+  it("probes only sensor_rtsp sensors whose name is a desired camera", async () => {
+    const rearm = vi.fn(async () => ({ ok: true, warnings: [] as string[] }));
+    const probe = vi.fn(async (): Promise<RecordingStatus> => "recording");
+    const summary = await recoverStalledRecording({
+      sensors: [
+        { ...mkSensor("cam-1"), type: "sensor_rtsp" },
+        // VST names uploaded / S3-scanned files by epoch; one per file.
+        { ...mkSensor("1733580000"), type: "sensor_file" },
+        // A file sensor carrying a camera's name is still not a camera.
+        { ...mkSensor("cam-2"), type: "sensor_file" },
+        // An RTSP sensor that is not a desired camera.
+        { ...mkSensor("stray"), type: "sensor_rtsp" },
+      ],
+      desired: [mkCamera("cam-1"), mkCamera("cam-2")],
+      probe,
+      rearm,
+      now: () => 0,
+      config: CONFIG,
+    });
+    expect(probe).toHaveBeenCalledTimes(1);
+    expect(probe).toHaveBeenCalledWith("cam-1");
+    expect(summary.outcomes.map((o) => o.name)).toEqual(["cam-1"]);
+  });
+
+  it("re-registers from the second attempt on", async () => {
+    const rearm = vi.fn(async () => ({ ok: true, warnings: [] as string[] }));
+    const probe = statusMap({ "cam-1": "not-recording" });
+    const deps = { sensors: [mkSensor("cam-1")], desired: [{ ...mkCamera("cam-1"), description: "Aisle" }], probe, rearm, config: CONFIG };
+
+    await recoverStalledRecording({ ...deps, now: () => 0 });
+    await recoverStalledRecording({ ...deps, now: () => 150 }); // attempt 1
+    await recoverStalledRecording({ ...deps, now: () => 400 }); // attempt 2
+
+    expect(rearm).toHaveBeenNthCalledWith(1, "cam-1", "rtsp://cam/cam-1", "cam-1", { reRegister: false, description: "Aisle" });
+    expect(rearm).toHaveBeenNthCalledWith(2, "cam-1", "rtsp://cam/cam-1", "cam-1", { reRegister: true, description: "Aisle" });
   });
 });

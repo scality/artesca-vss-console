@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("@/lib/helpers/vst", () => ({
+vi.mock("@/lib/helpers/vst", async (importOriginal) => ({
+  // The pure sensor-matching helpers stay real.
+  ...(await importOriginal<typeof import("@/lib/helpers/vst")>()),
   vstAddSensor: vi.fn(),
   vstStartStream: vi.fn(),
   vstListSensors: vi.fn(),
@@ -18,7 +20,7 @@ beforeEach(() => {
 });
 
 describe("registerSensorAndArm", () => {
-  it("arms the recorder with the UUID VST minted, never the camera name", async () => {
+  it("arms the recorder with id = the UUID VST minted and name = the camera name", async () => {
     addSensor.mockResolvedValue({ ok: true, uuid: "uuid-1" });
     startStream.mockResolvedValue({ ok: true });
 
@@ -26,8 +28,13 @@ describe("registerSensorAndArm", () => {
 
     expect(res.ok).toBe(true);
     expect(res.uuid).toBe("uuid-1");
-    // The whole point: arming by name records nothing, silently.
-    expect(startStream).toHaveBeenCalledWith({ sensorId: "uuid-1", rtspUrl: "rtsp://h/s" });
+    // Arming by name records nothing, silently; naming the stream by UUID puts
+    // the UUID in the recorder's SENSOR_NAME and the S3 metadata.
+    expect(startStream).toHaveBeenCalledWith({
+      streamId: "uuid-1",
+      name: "checkout-1",
+      rtspUrl: "rtsp://h/s",
+    });
   });
 
   it("resolves the UUID from the live list when add was idempotent (409, no body)", async () => {
@@ -39,7 +46,11 @@ describe("registerSensorAndArm", () => {
 
     const res = await registerSensorAndArm({ name: "checkout-1", rtspUrl: "rtsp://h/s" });
 
-    expect(startStream).toHaveBeenCalledWith({ sensorId: "uuid-live", rtspUrl: "rtsp://h/s" });
+    expect(startStream).toHaveBeenCalledWith({
+      streamId: "uuid-live",
+      name: "checkout-1",
+      rtspUrl: "rtsp://h/s",
+    });
     expect(res.uuid).toBe("uuid-live");
   });
 

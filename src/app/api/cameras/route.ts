@@ -82,7 +82,7 @@ export async function GET() {
     // Recording status keyed by camera id (= VST sensor name). Ground truth,
     // not isTimelinePresent (which goes stale): probe VST storage for a recent
     // finalized window. true = recording, false = not, undefined = unknown.
-    const recordingByName = await probeRecordingByName(vstResult.sensors);
+    const recordingByName = await probeRecordingByName(vstResult.sensors, desired.map((c) => c.id));
     // VLM ingestion: cameras with an active realtime alert rule. Pass the set
     // only when the alert-bridge was reachable, so an outage reads "unknown"
     // (undefined) rather than falsely "not ingesting" for every camera.

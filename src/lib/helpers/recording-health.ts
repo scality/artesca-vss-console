@@ -1,6 +1,6 @@
 import "server-only";
 import { CLUSTER } from "@/lib/cluster-refs";
-import type { VstSensor } from "@/lib/helpers/vst";
+import { isCameraSensor, type VstSensor } from "@/lib/helpers/vst";
 
 // Ground-truth recording health. `isTimelinePresent` (the field the REC badge
 // used to read) goes stale — a camera can report REC while nothing is being
@@ -68,14 +68,24 @@ function streamIdOf(s: VstSensor): string {
 }
 
 /**
- * Probe recording for the online sensors, keyed by camera NAME (= sensor id).
- * Returns the tri-state the REC badge expects: true = recording, false =
- * online-but-not-recording, undefined = unknown (probe unreachable).
+ * Probe recording for the online camera sensors, keyed by camera NAME (= sensor
+ * id). Only `sensor_rtsp` sensors are probed, and only those named in `cameras`
+ * when it is given — VST also lists `sensor_file` entries (uploads, S3-scanned
+ * files) that are not cameras. Returns the tri-state the REC badge expects:
+ * true = recording, false = online-but-not-recording, undefined = unknown.
  */
 export async function probeRecordingByName(
   sensors: VstSensor[],
+  cameras?: Iterable<string>,
 ): Promise<Map<string, boolean | undefined>> {
-  const online = sensors.filter((s) => s.status === "online" && s.name);
+  const wanted = cameras ? new Set(cameras) : undefined;
+  const online = sensors.filter(
+    (s) =>
+      s.status === "online" &&
+      typeof s.name === "string" &&
+      isCameraSensor(s) &&
+      (!wanted || wanted.has(s.name)),
+  );
   const entries = await Promise.all(
     online.map(async (s) => {
       const st = await probeRecording(streamIdOf(s));

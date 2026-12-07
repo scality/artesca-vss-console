@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
 import { withRequestContext } from "@/lib/with-request-context";
 import { auditLog } from "@/lib/helpers/audit";
-import { vstListSensors } from "@/lib/helpers/vst";
+import { vstListSensors, findCameraSensor, sensorStreamId } from "@/lib/helpers/vst";
 import { rearmRecording } from "@/lib/helpers/rearm-recording";
 import {
   camsimListCameras,
@@ -21,7 +21,10 @@ const VSS_INSTANCE_NAME = process.env.VSS_INSTANCE_NAME ?? "";
 // A camera is defined by its RTSP URL — a synthetic camera-sim stream and a
 // real IP camera are treated identically. "Restart" bounces VST ingest for
 // that stream: unregister the sensor, then re-register it with its stored
-// RTSP URL. This works for any camera and needs no CAMERA_SIM_HOST.
+// RTSP URL. The recording stream is re-armed in place on the sensor's own
+// UUID when VST still holds the sensor (rearmRecording), and the sensor is
+// deleted and re-registered only when it is gone or that fails. This works for
+// any camera and needs no CAMERA_SIM_HOST.
 //
 // Bouncing the camera-sim publisher (which regenerates the synthetic RTSP
 // loop) is a best-effort side-effect applied only when the source IS our
@@ -56,16 +59,11 @@ export const POST = withRequestContext(async function (
     );
   }
 
-  // Find the live VST sensor for this camera. VST keys deletes by the UUID it
-  // assigned (`sensorId`), not by our camera name, and reports the source host
-  // it's pulling from as `sensorIp`. Pick the active registration (a camera may
-  // have stale "removed" entries lingering in the list).
+  // Find the live VST sensor for this camera: the active registration by name
+  // (a camera may have stale "removed" entries lingering in the list). Its
+  // UUID is what VST keys the recorder and deletes by.
   const live = await vstListSensors();
-  const matches = live.sensors.filter((s) => s.sensor_id === id);
-  const active =
-    matches.find((s) => s.status === "online") ??
-    matches.find((s) => s.isTimelinePresent) ??
-    matches[0];
+  const active = findCameraSensor(live.sensors, id);
 
   // Resolve the RTSP URL from the camera's own definition. NEVER construct it
   // from host+id: the source publishes arbitrary path names (e.g. the pyramid
@@ -94,11 +92,10 @@ export const POST = withRequestContext(async function (
     );
   }
 
-  // Primary action: bounce VST ingest (unregister → re-register + start the
-  // recording pipeline). Delete by the UUID sensorId (a name-keyed delete
-  // 404s and leaves the old sensor live, making the re-add collide).
-  const uuid = active?.streamId != null ? String(active.streamId) : "";
-  const rearm = await rearmRecording(id, rtspUrl, uuid || id, stored?.description);
+  // Primary action: re-arm VST recording — in place on the sensor's UUID when
+  // it still exists, else delete by UUID + re-register.
+  const uuid = active ? sensorStreamId(active) : "";
+  const rearm = await rearmRecording(id, rtspUrl, uuid, { description: stored?.description });
   warnings.push(...rearm.warnings);
   if (!rearm.ok) {
     return NextResponse.json(
@@ -134,7 +131,7 @@ export const POST = withRequestContext(async function (
     }
   }
 
-  await auditLog("camera-restart", `camera/${id}`, { rtspUrl });
+  await auditLog("camera-restart", `camera/${id}`, { rtspUrl, mode: rearm.mode, uuid: rearm.uuid });
 
-  return NextResponse.json({ ok: true, cameraId: id, warnings });
+  return NextResponse.json({ ok: true, cameraId: id, mode: rearm.mode, warnings });
 });

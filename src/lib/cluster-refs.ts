@@ -127,15 +127,15 @@ const VST_PROXY_STREAM_ADD_URL =
     ? ""
     : `http://vss-vios-streamprocessing.${VSS_NS}.svc.cluster.local:30001/api/v1/proxy/stream/add`);
 
-// Symmetric to proxy/stream/add: tears down the recording pipeline for a
-// sensor (clears sensor_details.url, stops streamprocessing-ms recording)
-// while leaving the sensor registered + live. Same streamprocessing-ms host
-// as the add URL.
-const VST_PROXY_STREAM_REMOVE_URL =
-  process.env.VST_PROXY_STREAM_REMOVE_URL ??
+// Base of streamprocessing's per-stream proxy API: `DELETE {base}/{streamId}`
+// tears down a camera's recording stream (RTSP proxy + recorder) while leaving
+// the sensor registered under the same UUID. VIOS has no `proxy/stream/remove`
+// route — a DELETE there removes a stream whose id is "remove".
+const VST_PROXY_STREAM_URL =
+  process.env.VST_PROXY_STREAM_URL ??
   (LEGACY
     ? ""
-    : `http://vss-vios-streamprocessing.${VSS_NS}.svc.cluster.local:30001/api/v1/proxy/stream/remove`);
+    : `http://vss-vios-streamprocessing.${VSS_NS}.svc.cluster.local:30001/api/v1/proxy/stream`);
 
 // VST ConfigMap + Deployment constants used by tuning/storage routes.
 // Helm: sensor and streamprocessing each mount their OWN ConfigMap — they are
@@ -530,9 +530,9 @@ const AI_FACTORY = {
 // producing segments while the source/VLM pipeline is fine (root-caused
 // 2026-07-04). Detection: probeRecording (recording-health.ts). Recovery:
 // recoverStalledRecording (reconcile/recording-recovery.ts) re-arms the
-// sensor (delete+re-add, same rtspUrl) after a sustained stall, gated by a
-// cooldown + attempt cap + per-cycle batch cap. See
-// docs/superpowers/specs/2026-07-04-vss-recording-recovery-design.md.
+// camera after a sustained stall — in place on its sensor UUID first, delete +
+// re-register on later attempts (rearm-recording.ts) — gated by a cooldown +
+// attempt cap + per-cycle batch cap.
 const RECORDING = {
   /** Master switch for the reconcile loop's recovery pass. Set "0" to disable. */
   enabled: process.env.RECORDING_AUTOHEAL_ENABLED !== "0",
@@ -733,7 +733,7 @@ export const CLUSTER = {
     sensorUrl: VST_SENSOR_URL,
     sensorAddUrl: VST_SENSOR_ADD_URL,
     proxyStreamAddUrl: VST_PROXY_STREAM_ADD_URL,
-    proxyStreamRemoveUrl: VST_PROXY_STREAM_REMOVE_URL,
+    proxyStreamUrl: VST_PROXY_STREAM_URL,
     /** Origin the /api/media proxy forwards snapshot/clip paths onto. */
     mediaOrigin: VST_MEDIA_ORIGIN,
     /** The recorder's own config document — cloud_storage_* lives here, written

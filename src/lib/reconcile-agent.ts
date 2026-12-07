@@ -72,8 +72,7 @@ export async function runReconcileAgentOnce(deps: RunReconcileAgentDeps): Promis
   // Recording-recovery pass — guarded auto-heal for the VST cloud recorder's
   // silent-stall failure mode. Fail-soft: never lets a probe/rearm error take
   // the reconcile tick down. Gated on RECORDING_AUTOHEAL_ENABLED !== "0"
-  // (CLUSTER.recording.enabled). See
-  // docs/superpowers/specs/2026-07-04-vss-recording-recovery-design.md.
+  // (CLUSTER.recording.enabled).
   try {
     const { CLUSTER } = await import("@/lib/cluster-refs");
     if (CLUSTER.recording.enabled && !(await pausedReason())) {

@@ -1,16 +1,22 @@
 import "server-only";
-import type { VstSensor } from "@/lib/helpers/vst";
+import { isCameraSensor, type VstSensor } from "@/lib/helpers/vst";
 import type { CameraEntry } from "@/lib/config-store/types";
 import type { RecordingStatus } from "@/lib/helpers/recording-health";
 
 // Guarded auto-heal for the VST cloud recorder's known stall failure mode:
 // recorder sessions stay alive but stop receiving frames while the source /
-// VLM pipeline is fine (root-caused 2026-07-04 — see
-// docs/superpowers/specs/2026-07-04-vss-recording-recovery-design.md). We
-// can't patch the closed VST images, so we self-heal externally via the same
-// delete-by-UUID + re-add pattern the camera Restart action already uses.
-// Recording-only: a re-arm re-adds the sensor with the SAME rtspUrl, so VLM
-// alert rules (keyed by sensor name) keep working.
+// VLM pipeline is fine (root-caused 2026-07-04). We can't patch the closed VST images, so we self-heal externally through
+// rearmRecording: first in place on the sensor's own UUID (tear the
+// streamprocessing recording stream down and add it back), so the camera's
+// recordings stay under one S3 prefix; a later attempt, or an offline sensor,
+// deletes the sensor and re-registers it (new UUID) — the path that brings back
+// a sensor VST marked offline. Recording-only: the sensor keeps its name and
+// rtspUrl, so VLM alert rules (keyed by sensor name) keep working.
+//
+// Only cameras are looked at: `sensor_rtsp` sensors whose name is in the
+// desired camera set. VST also lists `sensor_file` entries (uploads and
+// S3-scanned files, named by epoch); probing them costs one storage request
+// each per cycle and can never lead to a re-arm.
 
 export interface RecoveryConfig {
   /** How long a sensor must read "not-recording" before it's eligible for a re-arm. */
@@ -133,8 +139,17 @@ export interface RecoverStalledRecordingDeps {
   desired: CameraEntry[];
   /** Ground-truth recording probe (injected for testability). */
   probe: (streamId: string) => Promise<RecordingStatus>;
-  /** Re-arm action (injected for testability). */
-  rearm: (name: string, rtspUrl: string, streamId: string) => Promise<{ ok: boolean; warnings: string[] }>;
+  /**
+   * Re-arm action (injected for testability). `reRegister` asks for delete +
+   * re-register instead of the in-place re-arm on the same UUID: set for an
+   * offline sensor and for every attempt after the first.
+   */
+  rearm: (
+    name: string,
+    rtspUrl: string,
+    streamId: string,
+    opts: { reRegister: boolean; description?: string },
+  ) => Promise<{ ok: boolean; warnings: string[] }>;
   /**
    * Does the RTSP source behind `rtspUrl` answer? Gates the re-arm of OFFLINE
    * sensors: an unreachable source is a camera problem a re-arm cannot fix, and
@@ -159,9 +174,10 @@ function streamIdOf(s: VstSensor): string {
 }
 
 /**
- * Guarded auto-heal pass for stalled VST recordings. For every ONLINE sensor,
- * probes ground-truth recording status; a sensor stuck `not-recording` past
- * `stallThresholdMs` gets re-armed (delete + re-add with the same rtspUrl),
+ * Guarded auto-heal pass for stalled VST recordings. For every ONLINE camera
+ * sensor, probes ground-truth recording status; a sensor stuck `not-recording`
+ * past `stallThresholdMs` gets re-armed (in place on its UUID first, delete +
+ * re-register on later attempts),
  * subject to a per-sensor cooldown and attempt cap, and an overall per-cycle
  * re-arm batch cap. `unknown` probes are never acted on. Never throws —
  * probe/rearm failures are captured per-sensor in the returned summary.
@@ -172,13 +188,18 @@ export async function recoverStalledRecording(
   const now = deps.now ?? (() => Date.now());
   const cfg: RecoveryConfig = { ...DEFAULT_RECOVERY_CONFIG, ...deps.config };
   const desiredByName = new Map(deps.desired.map((c) => [c.id, c.rtspUrl]));
-  const online = deps.sensors.filter((s) => s.status === "online" && s.name);
+  const descriptionByName = new Map(deps.desired.map((c) => [c.id, c.description]));
+  // Cameras only: RTSP sensors whose name is a desired camera.
+  const cameras = deps.sensors.filter(
+    (s) => typeof s.name === "string" && desiredByName.has(s.name) && isCameraSensor(s),
+  );
+  const online = cameras.filter((s) => s.status === "online");
   // Offline sensors whose source answers are treated as "not-recording" and
   // walk the same threshold / cooldown / attempt gates as a stalled online one.
   const offlineReachable: VstSensor[] = [];
   if (deps.sourceAnswers) {
-    for (const s of deps.sensors) {
-      if (s.status !== "offline" || !s.name) continue;
+    for (const s of cameras) {
+      if (s.status !== "offline") continue;
       const rtspUrl = desiredByName.get(s.name as string);
       if (!rtspUrl) continue;
       let answers = false;
@@ -272,7 +293,12 @@ export async function recoverStalledRecording(
     st.lastRearmAt = nowMs;
     st.attempts += 1;
     try {
-      const res = await deps.rearm(name, rtspUrl, streamId);
+      const reRegister = sensor.status === "offline" || st.attempts > 1;
+      const description = descriptionByName.get(name);
+      const res = await deps.rearm(name, rtspUrl, streamId, {
+        reRegister,
+        ...(description ? { description } : {}),
+      });
       if (res.ok) {
         reArmed.push(name);
         outcomes.push({

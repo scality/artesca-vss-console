@@ -206,11 +206,12 @@ data:
   # ── Recording auto-heal (guarded re-arm on stalled VST recorder) ─────────────
   # The VST cloud recorder can silently stall — sessions stay alive but stop
   # producing segments while the source/VLM pipeline is fine. The reconcile
-  # loop's recording-recovery pass probes each online sensor's ground-truth
-  # recording status and re-arms (delete+re-add, same rtspUrl) a sensor stuck
-  # not-recording past the stall threshold, gated by a cooldown + attempt cap
-  # + per-cycle batch cap. See
-  # docs/superpowers/specs/2026-07-04-vss-recording-recovery-design.md.
+  # loop's recording-recovery pass probes the ground-truth recording status of
+  # each online camera (an RTSP sensor in the desired camera set; file sensors
+  # are skipped) and re-arms one stuck not-recording past the stall threshold,
+  # gated by a cooldown + attempt cap + per-cycle batch cap. The first attempt
+  # re-arms the recording stream in place on the sensor's UUID; later attempts,
+  # and an offline sensor, delete and re-register it (new UUID).
   #
   # RECORDING_AUTOHEAL_ENABLED: set to "0" to disable the recovery pass entirely.
   # RECORDING_AUTOHEAL_ENABLED: "1"

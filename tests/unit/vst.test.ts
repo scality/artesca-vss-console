@@ -219,7 +219,8 @@ describe("vstStartStream", () => {
   it("no-op when proxyStreamAddUrl is empty (k8s path): returns ok:true without fetching", async () => {
     // The cluster-refs mock sets proxyStreamAddUrl to "" — so this is a no-op.
     const result = await vstStartStream({
-      sensorId: "cam1",
+      streamId: "uuid-1",
+      name: "cam1",
       rtspUrl: "rtsp://host/cam1",
     });
 

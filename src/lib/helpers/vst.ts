@@ -20,6 +20,10 @@ export interface VstSensor {
   /** VST has a recorded timeline for this sensor — i.e. recording is actively
    *  producing segments. False = registered/live but NOT recording. */
   isTimelinePresent?: boolean;
+  /** VIOS sensor type from `sensor/list` (`sensor_rtsp` for a camera,
+   *  `sensor_file` for an uploaded or S3-scanned file, named by epoch with the
+   *  S3 key as its location). Absent on the `/sensor/streams` shape. */
+  type?: string;
   [key: string]: unknown;
 }
 
@@ -105,6 +109,7 @@ export async function vstListSensors(): Promise<{
               : undefined,
         isTimelinePresent:
           typeof o.isTimelinePresent === "boolean" ? o.isTimelinePresent : undefined,
+        ...(typeof o.type === "string" ? { type: o.type } : {}),
         streamId: o.sensorId ?? o.streamId,
       }));
     return { sensors };
@@ -115,6 +120,43 @@ export async function vstListSensors(): Promise<{
   }
 }
 
+/** VIOS sensor type of a camera. Every console camera is an RTSP sensor; the
+ *  other types in the list (`sensor_file` above all) are not cameras. */
+export const CAMERA_SENSOR_TYPE = "sensor_rtsp";
+
+/** True for a sensor that can be a console camera: an RTSP sensor, or one whose
+ *  listing carries no type (the `/sensor/streams` shape). */
+export function isCameraSensor(s: VstSensor): boolean {
+  return s.type === undefined || s.type === CAMERA_SENSOR_TYPE;
+}
+
+/** The VIOS UUID of a listed sensor — what the recorder and the proxy stream
+ *  are keyed by. Empty when the listing carries none. */
+export function sensorStreamId(s: VstSensor): string {
+  const v = s.streamId ?? s.sensor_uuid;
+  return typeof v === "string" ? v : v == null ? "" : String(v);
+}
+
+/** The live VST sensor behind a camera: matched by name (the console registers
+ *  every camera with name = camera id), else by RTSP URL. Among several matches
+ *  the `online` one wins, then one with a recorded timeline; `removed` entries
+ *  never match. */
+export function findCameraSensor(
+  sensors: VstSensor[],
+  name: string,
+  rtspUrl?: string,
+): VstSensor | undefined {
+  const live = sensors.filter((s) => s.status !== "removed" && isCameraSensor(s));
+  const pick = (matches: VstSensor[]) =>
+    matches.find((s) => s.status === "online") ??
+    matches.find((s) => s.isTimelinePresent) ??
+    matches[0];
+  const byName = live.filter((s) => s.sensor_id === name);
+  if (byName.length) return pick(byName);
+  if (!rtspUrl) return undefined;
+  return pick(live.filter((s) => s.rtsp_url === rtspUrl));
+}
+
 /** Add (register) a sensor in VST.  Returns ok=true on 2xx and on 409
  *  (already registered — idempotent).  Returns ok=false with a warning
  *  string on any other failure; does not throw. */
@@ -123,14 +165,16 @@ export async function vstAddSensor(input: {
   rtspUrl: string;
   description?: string;
 }): Promise<{ ok: boolean; warning?: string; uuid?: string }> {
-  // `username` is a REQUIRED field for sensor/add — omitting it registers the
-  // sensor but the recorder never starts a pipeline (sensor comes up online but
-  // never records). Empty string is valid. This is the difference between a
-  // camera that shows up and one that actually records.
+  // `username` and `password` are REQUIRED string fields of sensor/add
+  // (VIOS api_spec sensor_spec.h). Omitting `username` registers the sensor but
+  // the recorder never starts a pipeline (sensor comes up online but never
+  // records); omitting `password` logs "Missing required field: password" on
+  // every add. Empty strings are valid: the credentials, if any, are in the URL.
   const body: Record<string, string> = {
     sensorUrl: input.rtspUrl,
     name: input.sensorId,
     username: "",
+    password: "",
   };
   // VST's POST /sensor/add takes `location` (a free-text label) — there is no
   // `description` field, so it must not be renamed (VST silently drops unknown
@@ -175,10 +219,21 @@ export async function vstAddSensor(input: {
   }
 }
 
-/** Start recording a stream via the streamprocessing-ms proxy endpoint.
+/** True when both streamprocessing proxy endpoints are configured, so a
+ *  camera's recording stream can be torn down and re-armed in place. */
+export function proxyStreamControlAvailable(): boolean {
+  return Boolean(CLUSTER.vst.proxyStreamAddUrl && CLUSTER.vst.proxyStreamUrl);
+}
+
+/** Arm a camera's recorder: `POST proxy/stream/add {id, name, url}` on
+ *  streamprocessing. `id` is the sensor's VIOS UUID — the recorder is keyed by
+ *  it, and arming by the camera name records nothing. `name` is the camera
+ *  name: VIOS copies it into the stream's name, which the recorder writes as
+ *  SENSOR_NAME and into the S3 object metadata.
  *  Returns ok:true immediately when proxyStreamAddUrl is empty. */
 export async function vstStartStream(input: {
-  sensorId: string;
+  streamId: string;
+  name: string;
   rtspUrl: string;
 }): Promise<{ ok: boolean; warning?: string }> {
   const url = CLUSTER.vst.proxyStreamAddUrl;
@@ -188,7 +243,7 @@ export async function vstStartStream(input: {
     const resp = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: input.rtspUrl, id: input.sensorId, name: input.sensorId }),
+      body: JSON.stringify({ url: input.rtspUrl, id: input.streamId, name: input.name }),
       next: { revalidate: 0 },
       signal: AbortSignal.timeout(15_000),
     });
@@ -196,84 +251,87 @@ export async function vstStartStream(input: {
     if (!resp.ok) {
       return {
         ok: false,
-        warning: `proxy/stream/add HTTP ${resp.status} for ${input.sensorId}`,
+        warning: `proxy/stream/add HTTP ${resp.status} for ${input.name}`,
       };
     }
     return { ok: true };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, warning: `proxy/stream/add failed for ${input.sensorId}: ${msg}` };
+    return { ok: false, warning: `proxy/stream/add failed for ${input.name}: ${msg}` };
   }
 }
 
-/** Stop recording a stream via the streamprocessing-ms proxy endpoint.
- *  Symmetric to vstStartStream: tears down the recording pipeline for the
- *  sensor (clears sensor_details.url) while leaving the sensor itself
- *  registered + live — only recording stops.
- *  Returns ok:true immediately when proxyStreamRemoveUrl is empty (k8s path).
- *  404 = stream not currently recording — treated as success (idempotent). */
+/** Tear down a camera's recording stream: `DELETE proxy/stream/{streamId}` on
+ *  streamprocessing (VIOS RtspServerManager::handleStreamDelete — removes the
+ *  RTSP proxy and the stream from streamprocessing's device manager, which
+ *  stops its recorder). The sensor stays registered in sensor-ms under the same
+ *  UUID; recordings already written are kept. VIOS answers 200 for an unknown
+ *  id, and 404 is treated as success too.
+ *  Returns ok:true immediately when proxyStreamUrl is empty. */
 export async function vstStopStream(input: {
-  sensorId: string;
+  streamId: string;
 }): Promise<{ ok: boolean; warning?: string }> {
-  const url = CLUSTER.vst.proxyStreamRemoveUrl;
-  if (!url) return { ok: true };
+  const base = CLUSTER.vst.proxyStreamUrl;
+  if (!base) return { ok: true };
 
   try {
-    const resp = await fetch(url, {
-      // VST 3.2 proxy/stream/remove is a DELETE (POST → 405 Method Not Allowed).
+    const resp = await fetch(`${base}/${encodeURIComponent(input.streamId)}`, {
       method: "DELETE",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: input.sensorId, name: input.sensorId }),
       next: { revalidate: 0 },
       signal: AbortSignal.timeout(15_000),
     });
-    // 404 = not currently recording — idempotent success.
     if (resp.status === 404) return { ok: true };
     if (!resp.ok) {
       return {
         ok: false,
-        warning: `proxy/stream/remove HTTP ${resp.status} for ${input.sensorId}`,
+        warning: `proxy/stream DELETE HTTP ${resp.status} for ${input.streamId}`,
       };
     }
     return { ok: true };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    return { ok: false, warning: `proxy/stream/remove failed for ${input.sensorId}: ${msg}` };
+    return { ok: false, warning: `proxy/stream DELETE failed for ${input.streamId}: ${msg}` };
   }
 }
 
-/** Apply a recording on/off change for a sensor on the VST.
- *  enabled=true  → vstStartStream (arms the recording pipeline; needs rtspUrl).
- *  enabled=false → vstStopStream  (tears the recording pipeline down).
- *  The sensor stays registered + live in both cases — only recording changes.
- *  Returns ok=false with a warning string on failure; never throws. On the
- *  k8s path both proxy URLs are empty, so this is a no-op (ok:true) — recording
- *  is governed by the VST config there, not the proxy endpoint. */
+/** Apply a recording on/off change for a camera on the VST.
+ *  The camera's sensor UUID is resolved from the live sensor list (by name,
+ *  else by RTSP URL): the proxy stream is keyed by that UUID and named after
+ *  the camera.
+ *  enabled=true  → vstStartStream (arms the recorder; needs rtspUrl).
+ *  enabled=false → vstStopStream  (tears the recording stream down).
+ *  The sensor stays registered in both cases — only recording changes.
+ *  Returns ok=false with a warning string on failure; never throws. */
 export async function setRecording(
-  sensorId: string,
+  name: string,
   enabled: boolean,
   rtspUrl?: string,
 ): Promise<{ ok: boolean; warning?: string }> {
-  // k8s path: the proxy add/remove endpoints are empty, so a recording toggle
-  // can't be applied here — recording is governed by sensor presence (VST starts
-  // recording when the sensor is registered). Surface that instead of silently
-  // reporting success, so the operator isn't misled.
-  if (!CLUSTER.vst.proxyStreamAddUrl && !CLUSTER.vst.proxyStreamRemoveUrl) {
+  if (!proxyStreamControlAvailable()) {
     return {
       ok: true,
-      warning: `recording toggle is not available on this deploy — recording follows sensor presence; use Add/Remove camera to ${enabled ? "start" : "stop"} recording for ${sensorId}`,
+      warning: `recording toggle is not available on this deploy — recording follows sensor presence; use Add/Remove camera to ${enabled ? "start" : "stop"} recording for ${name}`,
     };
   }
-  if (enabled) {
-    if (!rtspUrl) {
-      return {
-        ok: false,
-        warning: `cannot start recording for ${sensorId}: no RTSP URL known`,
-      };
-    }
-    return vstStartStream({ sensorId, rtspUrl });
+  if (enabled && !rtspUrl) {
+    return {
+      ok: false,
+      warning: `cannot start recording for ${name}: no RTSP URL known`,
+    };
   }
-  return vstStopStream({ sensorId });
+  const listed = await vstListSensors();
+  const sensor = findCameraSensor(listed.sensors, name, rtspUrl);
+  const streamId = sensor ? sensorStreamId(sensor) : "";
+  if (!streamId) {
+    return {
+      ok: false,
+      warning:
+        `cannot ${enabled ? "start" : "stop"} recording for ${name}: no live VST sensor` +
+        (listed.warning ? ` (${listed.warning})` : ""),
+    };
+  }
+  if (enabled) return vstStartStream({ streamId, name, rtspUrl: rtspUrl as string });
+  return vstStopStream({ streamId });
 }
 
 /** Delete a sensor from VST. */
