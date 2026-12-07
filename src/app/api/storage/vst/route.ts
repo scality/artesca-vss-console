@@ -144,7 +144,9 @@ function percentile(sorted: number[], p: number): number {
 }
 
 function parseSensorId(key: string): string {
-  // Typical VST key format: "<sensor_id>/YYYY/MM/DD/HH/..." or "<sensor_id>-<ts>.mp4"
+  // Recording keys start with the stream id under both recorder layouts —
+  // "<stream-id>/YYYY/MM/DD/HH/<epoch-ms>.mkv" (streamprocessing 3.2.1) and
+  // "<stream-id>/<WxH>/YYYY/MM/DD/HH/<epoch-ms>.mkv" (3.3.0) — or "<sensor_id>-<ts>.mp4".
   // Best-effort: take everything before the first "/" or before the first "-".
   const slashIdx = key.indexOf("/");
   if (slashIdx > 0) return key.slice(0, slashIdx);

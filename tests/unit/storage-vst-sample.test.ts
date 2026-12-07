@@ -1,8 +1,9 @@
 // How the VST storage panel picks the objects it calls "recent".
 //
 // It used to be one `ListObjectsV2({MaxKeys: 500})` over the whole bucket. S3 lists
-// lexicographically and keys are `<sensor-uuid>/YYYY/MM/DD/HH/<epoch>.mkv`, so that
-// window only ever contained the sensors whose UUID sorts first — then sorted those
+// lexicographically and keys start with the stream id — `<stream-id>/YYYY/MM/DD/HH/<epoch-ms>.mkv`
+// from streamprocessing 3.2.1, `<stream-id>/<WxH>/YYYY/MM/DD/HH/<epoch-ms>.mkv` from
+// 3.3.0 — so that window only ever contained the sensors whose UUID sorts first — then sorted those
 // by LastModified and presented them as recent.
 //
 // Measured on pyramid-showroom 2026-08-14: 74 sensor prefixes, ≥300k objects, and the
@@ -12,6 +13,7 @@
 // the duration percentiles were computed over the same dead prefix.
 import { describe, it, expect } from "vitest";
 import {
+  dateRoots,
   listAllPages,
   newestChildPrefix,
   sampleNewestBySensor,
@@ -155,6 +157,99 @@ describe("sampleNewestBySensor", () => {
     const objs = await sampleNewestBySensor(s3, "b", ["boom", "live"], 1);
     expect(objs.every((o) => (o.Key ?? "").startsWith("live/"))).toBe(true);
     expect(objs.length).toBeGreaterThan(0);
+  });
+});
+
+// Both recorder layouts, from keys listed in nvidia-vss-recordings on Pyramid on
+// 2026-12-07: 3.2.1 stores `1cb7bbbd-…/2026/12/07/6/1796620706223.mkv` (one slash
+// after the stream id), 3.3.0 stores `0381a2b4-…/1920x1080/2026/12/07/12/1796641243262.mkv`.
+describe("sampleNewestBySensor — recorder key layouts", () => {
+  const v321 = {
+    "old/2026/12/06/23/a.mkv": 10,
+    "old/2026/12/07/5/b.mkv": 20,
+    "old/2026/12/07/6/c.mkv": 30,
+    "old/2026/12/07/6/d.mkv": 31,
+  };
+  const v330 = {
+    "new/1920x1080/2026/12/06/23/a.mkv": 10,
+    "new/1920x1080/2026/12/07/10/b.mkv": 20,
+    "new/1920x1080/2026/12/07/11/c.mkv": 30,
+    "new/1920x1080/2026/12/07/12/d.mkv": 40,
+    "new/1920x1080/2026/12/07/12/e.mkv": 41,
+  };
+
+  it("3.2.1 (`<id>/YYYY/…`): the newest two hours of the newest day", async () => {
+    const { s3 } = fakeS3(v321);
+    const objs = await sampleNewestBySensor(s3, "b", ["old"], 2);
+    expect(objs.map((o) => o.Key).sort()).toEqual([
+      "old/2026/12/07/5/b.mkv",
+      "old/2026/12/07/6/c.mkv",
+      "old/2026/12/07/6/d.mkv",
+    ]);
+  });
+
+  it("3.3.0 (`<id>/<WxH>/YYYY/…`): the newest two hours, not whole days", async () => {
+    // Without the resolution level the walk stops at the month, takes the day
+    // directories for hours and lists both days in full.
+    const { s3 } = fakeS3(v330);
+    const objs = await sampleNewestBySensor(s3, "b", ["new"], 2);
+    expect(objs.map((o) => o.Key).sort()).toEqual([
+      "new/1920x1080/2026/12/07/11/c.mkv",
+      "new/1920x1080/2026/12/07/12/d.mkv",
+      "new/1920x1080/2026/12/07/12/e.mkv",
+    ]);
+  });
+
+  it("a doubled slash (`<id>//YYYY/…`) is walked as a date root too", async () => {
+    const { s3 } = fakeS3({
+      "dbl//2026/12/07/5/a.mkv": 10,
+      "dbl//2026/12/07/6/b.mkv": 20,
+      "dbl//2026/12/06/23/c.mkv": 5,
+    });
+    const objs = await sampleNewestBySensor(s3, "b", ["dbl"], 1);
+    expect(objs.map((o) => o.Key)).toEqual(["dbl//2026/12/07/6/b.mkv"]);
+  });
+
+  it("one stream id holding both layouts takes the newest hours across them", async () => {
+    // A stream id kept across the 3.2.1 → 3.3.0 upgrade: hour 9 under the old root,
+    // hours 10..12 under the resolution root. The year level must not read
+    // `3840x2160` as a year: it sorts after `2026` as a string.
+    const { s3 } = fakeS3({
+      "both/2026/12/07/9/old.mkv": 9,
+      "both/3840x2160/2026/12/07/10/a.mkv": 10,
+      "both/3840x2160/2026/12/07/11/b.mkv": 11,
+      "both/3840x2160/2026/12/07/12/c.mkv": 12,
+    });
+    const objs = await sampleNewestBySensor(s3, "b", ["both"], 2);
+    expect(objs.map((o) => o.Key).sort()).toEqual([
+      "both/3840x2160/2026/12/07/11/b.mkv",
+      "both/3840x2160/2026/12/07/12/c.mkv",
+    ]);
+  });
+
+  it("the 3.2.1 root of a mixed stream id keeps its own year level", async () => {
+    // The 3.2.1 hours are the newest here. Walking `<id>/` without the year filter
+    // descends into `3840x2160/` (it sorts after `2026`) and loses them.
+    const { s3 } = fakeS3({
+      "mix/3840x2160/2026/12/06/22/a.mkv": 1,
+      "mix/2026/12/07/5/b.mkv": 5,
+      "mix/2026/12/07/6/c.mkv": 6,
+    });
+    const objs = await sampleNewestBySensor(s3, "b", ["mix"], 2);
+    expect(objs.map((o) => o.Key).sort()).toEqual([
+      "mix/2026/12/07/5/b.mkv",
+      "mix/2026/12/07/6/c.mkv",
+    ]);
+  });
+
+  it("dateRoots names every root and ignores unknown segments", async () => {
+    const { s3 } = fakeS3({
+      "s/2026/12/07/1/a.mkv": 1,
+      "s/1280x720/2026/12/07/1/b.mkv": 1,
+      "s//2026/12/07/1/c.mkv": 1,
+      "s/thumbnails/x.jpg": 1,
+    });
+    expect((await dateRoots(s3, "b", "s")).sort()).toEqual(["s/", "s//", "s/1280x720/"]);
   });
 });
 

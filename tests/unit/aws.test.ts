@@ -153,8 +153,10 @@ describe("s3Stats", () => {
 // The full-bucket walk behind every recordings total the console shows (overview
 // KPI card, kiosk tile, topology node, /storage, /diagnostics). The defects it
 // guards against: a total read from one page, or a capped walk, presented as the
-// bucket; and "latest objects" taken from key order, which for
-// `<sensor-uuid>/YYYY/MM/DD/HH/<epoch>.mkv` keys is sensor-UUID order, not time.
+// bucket; and "latest objects" taken from key order, which for recording keys
+// (`<stream-id>/YYYY/MM/DD/HH/<epoch-ms>.mkv` from streamprocessing 3.2.1,
+// `<stream-id>/<WxH>/YYYY/MM/DD/HH/<epoch-ms>.mkv` from 3.3.0) is stream-id order,
+// not time.
 
 describe("s3SubstrateStats", () => {
   it("walks every page with its continuation token and totals the whole bucket", async () => {
@@ -188,12 +190,13 @@ describe("s3SubstrateStats", () => {
     const at = (minsAgo: number) => new Date(now - minsAgo * 60_000);
     // Page 1 holds the sensor whose UUID sorts first and is the one still
     // recording; the last page holds a sensor that stopped long ago. Key order
-    // would call the last page "latest".
+    // would call the last page "latest". The live sensor writes the 3.3.0 layout,
+    // the dead one wrote 3.2.1's; the walk orders by LastModified either way.
     mockS3Send
       .mockResolvedValueOnce({
         Contents: [
-          { Key: "01live/2026/10/08/9/1.mkv", Size: 1, LastModified: at(1) },
-          { Key: "01live/2026/10/08/9/2.mkv", Size: 1, LastModified: at(0) },
+          { Key: "01live/1920x1080/2026/10/08/9/1.mkv", Size: 1, LastModified: at(1) },
+          { Key: "01live/1920x1080/2026/10/08/9/2.mkv", Size: 1, LastModified: at(0) },
         ],
         NextContinuationToken: "t2",
       })
@@ -208,8 +211,8 @@ describe("s3SubstrateStats", () => {
     const result = await s3SubstrateStats("recordings", 2);
 
     expect(result.recent.map((r) => r.key)).toEqual([
-      "01live/2026/10/08/9/2.mkv",
-      "01live/2026/10/08/9/1.mkv",
+      "01live/1920x1080/2026/10/08/9/2.mkv",
+      "01live/1920x1080/2026/10/08/9/1.mkv",
     ]);
   });
 
