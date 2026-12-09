@@ -68,12 +68,13 @@ describe("GPU heat on the overview", () => {
     expect(c).toContain("throttled to 1,260 MHz (heat)");
   });
 
-  it("74 °C at full clock: warm, orange, no extra wording on the card", () => {
+  it("74 °C at full clock: warm, still healthy, no extra wording on the card", () => {
     const g = gpu({ tempC: 74 });
-    expect(banner(g)).toContain("Degraded");
-    expect(hero(g)).toContain("Running — some signals degraded");
+    expect(banner(g)).toContain("All systems operational");
+    expect(banner(g)).toContain("· warm");
+    expect(hero(g)).toContain("All systems operational");
     const c = card(g);
-    expect(c).toContain('data-health="warn"');
+    expect(c).toContain('data-health="ok"');
     expect(c).not.toContain("throttled");
   });
 

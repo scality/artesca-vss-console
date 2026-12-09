@@ -24,7 +24,8 @@ export type GpuHeatState =
   | "overheating"
   | "hw_slowdown";
 
-/** Below this the card is "cool" (ok). */
+/** Below this the card is "cool"; from here to HOT_C it is "warm", still ok:
+ *  the showroom card runs the VLM at 75-80 °C, below T.Limit. */
 export const WARM_C = 70;
 /** T.Limit on the showroom card (margin 0 at 85 °C): from here the driver may
  *  lower the clock to protect the card. */
@@ -106,7 +107,7 @@ export function gpuHeat(g: GpuHeatInput): GpuHeat {
     return { health: "warn", state: "hot", detail: "hot" };
   }
   if (g.tempC >= WARM_C) {
-    return { health: "warn", state: "warm", detail: "warm" };
+    return { health: "ok", state: "warm", detail: "warm" };
   }
   return { health: "ok", state: "cool", detail: "" };
 }
