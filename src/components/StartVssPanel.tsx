@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CirclePause, Loader2, Play } from "lucide-react";
+import { Loader2, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,8 +12,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { useKiosk } from "@/components/KioskProvider";
-import { useBoxMode } from "@/components/BoxModeProvider";
 import { tabId } from "@/components/VisitBeacon";
 import type { BoxMode } from "@/lib/box-mode-shared";
 import type { VssRequestStatus } from "@/lib/vss-request-shared";
@@ -22,15 +20,16 @@ import type { VssRequestStatus } from "@/lib/vss-request-shared";
 // for VSS back. The console records the request (POST /api/vss-request) and
 // switches nothing: the AI Factory polls the request, runs its switch and
 // acknowledges. A button a person presses, never a page view, because a tab left
-// open must not take the box from whoever else is using it. Shown on the pages
-// gated on VSS running and on the Overview; hidden in kiosk mode, where the kiosk
-// guard refuses the request.
+// open must not take the box from whoever else is using it.
+//
+// The panel lives on the full-screen pause screen (PausedScreen) — the only
+// view the console shows while the box is paused. The kiosk pause notice offers
+// no button: the kiosk guard refuses the request there.
 //
 // The owner's rule for this text: it never mentions the LLM. A refusal or failure
 // message from the AI Factory that names it is replaced by the plain sentence
 // (the detail stays in the visit journal).
 
-export const START_VSS_HEADLINE = "VSS is not running.";
 export const START_VSS_CONFIRM_TITLE = "Start VSS?";
 export const START_VSS_CONFIRM = "It takes about 5 minutes to be ready.";
 export const START_VSS_STATES = {
@@ -60,7 +59,7 @@ export interface RequestLine {
 }
 
 /**
- * What the banner says about the latest request. A finished request older than
+ * What the panel says about the latest request. A finished request older than
  * the box's last switch is history (the box left vss since) and
  * says nothing. Pure.
  */
@@ -100,15 +99,11 @@ function useVssRequest(): VssRequestStatus | null {
   return data ?? null;
 }
 
-/** The banner; renders nothing while the mode is `vss` or not yet known, or in kiosk mode. */
-export function StartVssBanner() {
-  const { kiosk } = useKiosk();
-  const boxMode = useBoxMode();
-  if (kiosk || !boxMode || boxMode.mode === "vss") return null;
-  return <StartVssPanel boxMode={boxMode} />;
-}
-
-function StartVssPanel({ boxMode }: { boxMode: BoxMode }) {
+/**
+ * The Start VSS button, its request state and its confirmation dialog — no
+ * headline, no gating: PausedScreen renders it while the box is paused.
+ */
+export function StartVssPanel({ boxMode }: { boxMode: BoxMode }) {
   const status = useVssRequest();
   const queryClient = useQueryClient();
   const [open, setOpen] = React.useState(false);
@@ -144,33 +139,29 @@ function StartVssPanel({ boxMode }: { boxMode: BoxMode }) {
 
   return (
     <div
-      role="status"
-      data-testid="start-vss-banner"
+      data-testid="start-vss-panel"
       data-request-state={status?.last?.state ?? "none"}
-      className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+      className="flex flex-col items-center gap-3"
     >
-      <CirclePause className="h-4 w-4 shrink-0" aria-hidden />
-      <span className="font-medium">{START_VSS_HEADLINE}</span>
       {line.text && (
-        <span data-testid="start-vss-state" className={line.tone === "error" ? "text-red-700" : "text-amber-800"}>
+        <span data-testid="start-vss-state" className={line.tone === "error" ? "text-sm font-medium text-red-700" : "text-sm font-medium text-amber-800"}>
           {line.text}
         </span>
       )}
       {error && (
-        <span data-testid="start-vss-error" className="text-red-700">
+        <span data-testid="start-vss-error" className="text-sm text-red-700">
           {error}
         </span>
       )}
       {line.canStart && (
         <Button
           type="button"
-          size="sm"
-          className="ml-auto"
+          size="lg"
           data-testid="start-vss-button"
           disabled={busy}
           onClick={() => setOpen(true)}
         >
-          <Play className="mr-1 h-3.5 w-3.5" aria-hidden />
+          <Play className="mr-2 h-4 w-4" aria-hidden />
           Start VSS
         </Button>
       )}

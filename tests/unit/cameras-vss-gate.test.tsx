@@ -117,12 +117,13 @@ describe("/cameras gated on VSS running", () => {
     expect(notice()).toBeNull();
   });
 
-  it("llm: the pause, the way back, and the configuration read-only", async () => {
+  it("llm: the pause, and the configuration read-only", async () => {
     vssAnswer = { status: 200, body: LLM };
     await render();
     expect(notice()?.getAttribute("data-state")).toBe("llm");
     expect(notice()?.textContent).toContain("VSS is not running.");
-    expect(notice()?.textContent).toContain("Switch the box back to VSS in the AI Factory");
+    expect(notice()?.textContent).toContain("switched back to VSS");
+    expect(notice()?.textContent).not.toContain("AI Factory");
     expectNoLiveStatus();
     expectConfig();
   });

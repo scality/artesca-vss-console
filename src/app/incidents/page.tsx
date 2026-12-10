@@ -6,8 +6,6 @@ import { useQuery } from "@tanstack/react-query";
 import { LayoutList, LayoutGrid } from "lucide-react";
 import { Shell } from "@/components/Shell";
 import { VssNotice, useVssStatus } from "@/components/VssGate";
-import { StartVssBanner } from "@/components/StartVssBanner";
-import { useAiFactoryUrl } from "@/components/BoxModeProvider";
 import { IncidentRow } from "@/components/incidents/IncidentRow";
 import { IncidentDetail } from "@/components/incidents/IncidentDetail";
 import { IncidentGrid } from "@/components/incidents/IncidentGrid";
@@ -123,7 +121,6 @@ function IncidentsPageContent() {
   // While VSS is not running no incident can arrive, so "Live", "last 12m ago"
   // and "reconnecting" would each misread the silence — the VSS state replaces them.
   const vss = useVssStatus();
-  const aiFactoryUrl = useAiFactoryUrl();
   const vssDown = vss !== null && vss.state !== "running";
 
   // Incidents that arrived after the backlog load (SSE + polling fallback).
@@ -371,8 +368,7 @@ function IncidentsPageContent() {
           </div>
         </div>
 
-        {vssDown && <StartVssBanner />}
-        {vssDown && <VssNotice compact status={vss} subject="The live incident feed" aiFactoryUrl={aiFactoryUrl} />}
+        {vssDown && <VssNotice compact status={vss} subject="The live incident feed" />}
 
         {/* Kiosk-friendly reconnect banner — non-modal, auto-clears when SSE recovers */}
         {!vssDown && streamStatus !== "connected" && (

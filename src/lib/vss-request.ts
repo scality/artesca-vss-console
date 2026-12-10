@@ -2,7 +2,7 @@
 //
 // The console never switches the box: the AI Factory's GPU switch is the one
 // implementation, and the only writer of the mode record. A person presses
-// "Start VSS" (StartVssBanner), which records a request here; the AI Factory's
+// "Start VSS" (StartVssPanel on the PausedScreen), which records a request here; the AI Factory's
 // server polls `GET /api/vss-request`, runs its switch, and acknowledges through
 // `POST /api/vss-request/<id>/ack`. A human button rather than a switch on page
 // views, because a tab left open must never cut the LLM other users rely on.

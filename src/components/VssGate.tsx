@@ -2,9 +2,7 @@
 
 import * as React from "react";
 import { useQuery, useQueryClient, type QueryKey } from "@tanstack/react-query";
-import { CirclePause, ExternalLink, HelpCircle, Loader2, RefreshCw } from "lucide-react";
-import { useAiFactoryUrl } from "@/components/BoxModeProvider";
-import { StartVssBanner } from "@/components/StartVssBanner";
+import { CirclePause, HelpCircle, Loader2, RefreshCw } from "lucide-react";
 import { VSS_STATUS_POLL_MS, type VssState, type VssStatus } from "@/lib/vss-status-shared";
 
 // Pages that show live VSS state (per-camera recording, ingestion and VLM
@@ -41,13 +39,14 @@ function unknownStatus(why: string): VssStatus {
   return { state: "unknown", mode: "vss", message: `VSS state unknown: ${why}`, workloads: [] };
 }
 
-/** What the operator should do, per state. */
+/** What the operator should do, per state. Never names the AI Factory: the
+ *  way back is the Start VSS button on the pause screen (PausedScreen). */
 function advice(state: VssState, subject: string): string {
   switch (state) {
     case "llm":
-      return `${subject} is shown only while VSS runs. Switch the box back to VSS in the AI Factory; VSS takes about 5 minutes to be ready after a switch.`;
+      return `${subject} is shown only while VSS runs. It returns when the box is switched back to VSS — about 5 minutes after a switch.`;
     case "starting":
-      return `${subject} would read as faults until every VSS workload is ready — about 5 minutes after a switch to VSS. Wait; if a workload stays at 0, check the AI Factory.`;
+      return `${subject} would read as faults until every VSS workload is ready — about 5 minutes after a switch to VSS. Wait; if a workload stays at 0, check the Diagnostics page.`;
     case "unknown":
       return `${subject} is hidden because the console cannot tell whether VSS runs, so it cannot vouch for it.`;
     default:
@@ -59,14 +58,12 @@ function advice(state: VssState, subject: string): string {
 export function VssNotice({
   status,
   subject,
-  aiFactoryUrl,
   compact = false,
   onShowAnyway,
 }: {
   status: VssStatus | null;
   /** What is hidden, as a sentence subject: "Live camera status". */
   subject: string;
-  aiFactoryUrl: string | null;
   /** One line, for a page that keeps its other content (incident history). */
   compact?: boolean;
   /** Offered in `unknown` only: render the live view regardless. */
@@ -82,18 +79,6 @@ export function VssNotice({
   }
   if (status.state === "running") return null;
   const Icon = status.state === "unknown" ? HelpCircle : status.state === "llm" ? CirclePause : RefreshCw;
-  const link =
-    aiFactoryUrl && status.state !== "unknown" ? (
-      <a
-        href={aiFactoryUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex items-center gap-1 font-medium underline underline-offset-2 hover:text-amber-900"
-      >
-        Open the AI Factory
-        <ExternalLink className="h-3.5 w-3.5" aria-hidden />
-      </a>
-    ) : null;
 
   if (compact) {
     return (
@@ -106,7 +91,6 @@ export function VssNotice({
         <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
         <span className="font-medium">{/[.…]$/.test(status.message) ? status.message : `${status.message}.`}</span>
         <span>{subject} resumes when VSS runs.</span>
-        {link}
       </div>
     );
   }
@@ -124,9 +108,8 @@ export function VssNotice({
       </div>
       <p>{advice(status.state, subject)}</p>
       <p className="text-xs text-amber-800">This page checks every {VSS_STATUS_POLL_MS / 1000} s and shows the live view as soon as VSS runs.</p>
-      <div className="flex flex-wrap items-center gap-4">
-        {link}
-        {status.state === "unknown" && onShowAnyway && (
+      {status.state === "unknown" && onShowAnyway && (
+        <div>
           <button
             type="button"
             onClick={onShowAnyway}
@@ -135,8 +118,8 @@ export function VssNotice({
           >
             Show the live view anyway
           </button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -162,7 +145,6 @@ export function VssGate({
   resetKeys?: QueryKey[];
 }) {
   const status = useVssStatus();
-  const aiFactoryUrl = useAiFactoryUrl();
   const queryClient = useQueryClient();
   const [showAnyway, setShowAnyway] = React.useState(false);
   const running = status?.state === "running";
@@ -186,9 +168,11 @@ export function VssGate({
     <>
       {renderNotLive(
         <>
-          {/* Renders only while the box is in llm mode (and not in kiosk mode). */}
-          <StartVssBanner />
-          <VssNotice status={status} subject={subject} aiFactoryUrl={aiFactoryUrl} onShowAnyway={() => setShowAnyway(true)} />
+          {/* While the box is paused the whole console is the pause screen
+              (PausedScreen, via Shell) with its own Start VSS; this notice is
+              what the live pages show for the not-paused states (starting,
+              unknown). */}
+          <VssNotice status={status} subject={subject} onShowAnyway={() => setShowAnyway(true)} />
         </>,
         status,
       )}

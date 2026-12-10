@@ -10,7 +10,6 @@ import { KafkaLagTable } from "@/components/overview/KafkaLagTable";
 import { PodSummaryList } from "@/components/overview/PodSummaryList";
 import { OverviewAutoRefresh } from "@/components/overview/OverviewAutoRefresh";
 import { KioskHero } from "@/components/overview/KioskHero";
-import { StartVssBanner } from "@/components/StartVssBanner";
 import { isKioskFromHeaders } from "@/lib/kiosk";
 import {
   collectOverviewSnapshot,
@@ -75,9 +74,6 @@ export default async function OverviewPage() {
     <Shell>
       {/* Auto-refresh client island */}
       <OverviewAutoRefresh />
-
-      {/* While the AI Factory has the box in llm mode: ask for VSS back. */}
-      <StartVssBanner />
 
       <div className="space-y-8">
         {/* Header */}

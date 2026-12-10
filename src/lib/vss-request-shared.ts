@@ -1,5 +1,5 @@
 // The Start-VSS request as the routes return it — shared by the server store
-// (src/lib/vss-request.ts), the routes and StartVssBanner. No server imports:
+// (src/lib/vss-request.ts), the routes and StartVssPanel. No server imports:
 // client components import this file.
 
 /**

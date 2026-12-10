@@ -11,8 +11,8 @@
 // mention anywhere else fails here.
 //
 // The box mode's name (`llm`) cannot be found statically — it is data — so the
-// render tests pin it instead: start-vss-banner.test.tsx, ai-factory-link.test.tsx
-// and tests/e2e/box-mode.spec.ts assert no /llm/i in what the banners show.
+// render tests pin it instead: start-vss-panel.test.tsx, ai-factory-link.test.tsx
+// and tests/e2e/box-mode.spec.ts assert no /llm/i in what the pause screens show.
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";

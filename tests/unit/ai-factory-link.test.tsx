@@ -1,6 +1,9 @@
-// The AI Factory link (sidebar, pause banner, kiosk notice) is shown only when
-// AI_FACTORY_URL is set. It used to fall back to http://localhost:4090, which
-// is dead for every operator who does not hold the AI Factory's own tunnel.
+// AI Factory is nowhere in the UI: no sidebar link, no link in the kiosk
+// notice — and the operator pause screen (PausedScreen, rendered by Shell)
+// carries none either. AI_FACTORY_URL still configures CLUSTER.aiFactory.url
+// (/access deep-links a run result with it), but no console view offers the
+// AI Factory itself: a person who needs it knows its address, and the pause
+// screen's Start VSS button is the way back from there.
 import { describe, it, expect, vi, afterEach } from "vitest";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -10,38 +13,35 @@ vi.mock("next/navigation", () => ({ usePathname: () => "/" }));
 
 import { Nav } from "@/components/Nav";
 import { BoxModeBanner } from "@/components/BoxModeBanner";
-import { BoxModeProvider } from "@/components/BoxModeProvider";
 
 const PAUSED: BoxMode = { mode: "llm", updatedAt: null, source: "configmap", reason: null };
 const SET = "http://ai-factory.example:4090";
 
-const nav = (url: string | null) =>
-  renderToStaticMarkup(
-    <BoxModeProvider aiFactoryUrl={url}>
-      <Nav />
-    </BoxModeProvider>,
-  );
-const banner = (url: string | null, kiosk: boolean) =>
-  renderToStaticMarkup(<BoxModeBanner boxMode={PAUSED} aiFactoryUrl={url} kiosk={kiosk} />);
+const nav = () => renderToStaticMarkup(<Nav />);
+const banner = (kiosk: boolean) => renderToStaticMarkup(<BoxModeBanner boxMode={PAUSED} kiosk={kiosk} />);
 
-describe("AI Factory link", () => {
+describe("AI Factory is nowhere in the UI", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     vi.resetModules();
   });
 
-  it("is absent from the sidebar, the banner and the kiosk notice when no URL is configured", () => {
-    expect(nav(null)).not.toContain("AI Factory");
-    expect(banner(null, false)).not.toContain("Open the AI Factory");
-    expect(banner(null, true)).not.toContain("Open the AI Factory");
-    // The pause itself is still announced.
-    expect(banner(null, true)).toContain("VSS is not running.");
+  it("the sidebar carries no AI Factory link", () => {
+    expect(nav()).not.toContain("AI Factory");
   });
 
-  it("links to the configured URL in all three places", () => {
-    expect(nav(SET)).toContain(`href="${SET}"`);
-    expect(banner(SET, false)).toContain(`href="${SET}"`);
-    expect(banner(SET, true)).toContain(`href="${SET}"`);
+  it("the kiosk notice names the pause and links to nothing", () => {
+    const markup = banner(true);
+    // The pause itself is still announced.
+    expect(markup).toContain("VSS is not running.");
+    expect(markup).not.toContain("AI Factory");
+    expect(markup).not.toContain("<a ");
+    // The mode's name never reaches the screen either.
+    expect(markup).not.toMatch(/llm/i);
+  });
+
+  it("outside kiosk the banner renders nothing: Shell swaps in PausedScreen", () => {
+    expect(banner(false)).toBe("");
   });
 
   it("CLUSTER.aiFactory.url is null unless AI_FACTORY_URL is an absolute http(s) URL", async () => {

@@ -4,8 +4,10 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { useKiosk } from "./KioskProvider";
-import { useAiFactoryUrl, useBoxMode } from "./BoxModeProvider";
+import { useBoxMode } from "./BoxModeProvider";
+import { isBoxPaused } from "@/lib/box-mode-shared";
 import { BoxModeBanner } from "./BoxModeBanner";
+import { PausedScreen } from "./PausedScreen";
 import { Nav } from "./Nav";
 import { PortalHeader } from "./brand/PortalHeader";
 import { useScrollbarAutohide } from "@/hooks/use-scrollbar-autohide";
@@ -26,7 +28,6 @@ export function Shell({ children, className }: ShellProps) {
   const { kiosk } = useKiosk();
   const pathname = usePathname();
   const boxMode = useBoxMode();
-  const aiFactoryUrl = useAiFactoryUrl();
   const rootRef = useRef<HTMLDivElement>(null);
   const navScrollRef = useRef<HTMLDivElement>(null);
   const [headerHeight, setHeaderHeight] = useState(HEADER_HEIGHT_FALLBACK);
@@ -70,6 +71,15 @@ export function Shell({ children, className }: ShellProps) {
     };
   }, [kiosk]);
 
+  // While the AI Factory has the box in another GPU mode, the operator view is
+  // the pause screen alone — no header, no nav, no dashboard of expected
+  // failures. Kiosk keeps its own full-screen notice (BoxModeBanner below);
+  // Exit kiosk stays above it. The mode poll lives here, so the console comes
+  // back by itself when the box switches to vss.
+  if (!kiosk && boxMode && isBoxPaused(boxMode)) {
+    return <PausedScreen boxMode={boxMode} />;
+  }
+
   return (
     <div ref={rootRef} className="flex min-h-screen flex-col bg-background">
       {!kiosk && (
@@ -83,9 +93,9 @@ export function Shell({ children, className }: ShellProps) {
         </PortalHeader>
       )}
 
-      {/* While the AI Factory has the box in another GPU mode: a strip here,
-          or a full-screen notice in kiosk mode (Exit kiosk stays above it). */}
-      <BoxModeBanner boxMode={boxMode} aiFactoryUrl={aiFactoryUrl} kiosk={kiosk} />
+      {/* Kiosk mode only: the full-screen pause notice (the operator view is
+          PausedScreen above, never this strip). */}
+      <BoxModeBanner boxMode={boxMode} kiosk={kiosk} />
 
       <div className="flex flex-1">
         {/* Sticky under the header with a scroll area of its own: the page
