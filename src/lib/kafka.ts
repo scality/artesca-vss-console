@@ -55,6 +55,10 @@ export function getKafka(): KafkaShape {
       connectionTimeout: 3_000,
       requestTimeout: 5_000,
       retry: { retries: 2, initialRetryTime: 300, maxRetryTime: 3_000 },
+      // kafkajs's own connection errors go through the app logger at debug
+      // (kafkaLogCreator above); without it every retry against a broker
+      // scaled to 0 printed an ERROR line from kafkajs's default logger.
+      logCreator: kafkaLogCreator,
     });
   }
 

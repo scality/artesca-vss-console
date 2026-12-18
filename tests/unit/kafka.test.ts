@@ -65,6 +65,16 @@ afterEach(() => {
 // ─── getKafka() ───────────────────────────────────────────────────────────────
 
 describe("getKafka()", () => {
+  it("routes kafkajs's own logs through the app logger, not kafkajs's default console logger", async () => {
+    vi.stubEnv("KAFKA_BROKERS", "broker-a:9092");
+    const { getKafka } = await freshImport();
+    getKafka();
+    const cfg = MockKafka.mock.calls[0]?.[0] as { logCreator?: unknown };
+    expect(typeof cfg.logCreator).toBe("function");
+    const write = (cfg.logCreator as (level: number) => unknown)(1);
+    expect(typeof write).toBe("function");
+  });
+
   it("returns { status: disconnected, instance: null } when KAFKA_BROKERS is unset", async () => {
     vi.stubEnv("KAFKA_BROKERS", "");
     // Also cover the actual-undefined path (delete the var).
@@ -93,6 +103,7 @@ describe("getKafka()", () => {
       connectionTimeout: 3_000,
       requestTimeout: 5_000,
       retry: { retries: 2, initialRetryTime: 300, maxRetryTime: 3_000 },
+      logCreator: expect.any(Function),
     });
   });
 

@@ -33,6 +33,7 @@ const {
   mockRunOneShotGpuContainer,
   mockS3Bucket,
   mockListIngestingCameras,
+  mockGetBoxMode,
 } = vi.hoisted(() => {
   const mockListAllPodsInNs = vi.fn();
   const mockCoreV1 = vi.fn(() => ({}));
@@ -47,6 +48,7 @@ const {
   const mockRunOneShotGpuContainer = vi.fn();
   const mockS3Bucket = vi.fn(() => "test-bucket");
   const mockListIngestingCameras = vi.fn();
+  const mockGetBoxMode = vi.fn();
 
   return {
     mockListAllPodsInNs,
@@ -61,6 +63,7 @@ const {
     mockRunOneShotGpuContainer,
     mockS3Bucket,
     mockListIngestingCameras,
+    mockGetBoxMode,
   };
 });
 
@@ -71,6 +74,12 @@ vi.mock("@/lib/k8s", () => ({
   appsV1: vi.fn(() => ({})),
   watchedNamespaces: mockWatchedNamespaces,
   listAllPodsInNs: mockListAllPodsInNs,
+}));
+
+// The box's GPU mode. The default reader calls the real coreV1(), which
+// off-cluster loads the laptop's kubeconfig — never let a test reach it.
+vi.mock("@/lib/box-mode", () => ({
+  getBoxMode: mockGetBoxMode,
 }));
 
 vi.mock("@/lib/storage-substrate", () => ({
@@ -142,11 +151,15 @@ vi.mock("@/lib/cluster-refs", () => ({
 import {
   collectOverviewSnapshot,
   collectPodSummaries,
+  VSS_BACKEND_PROBE_MS,
   type OverviewResult,
   type PodsResult,
 } from "@/lib/overview-collector";
 
 // ─── Shared helpers ─────────────────────────────────────────────────────────
+
+const VSS_MODE = { mode: "vss", updatedAt: null, source: "configmap", reason: null };
+const LLM_MODE = { mode: "llm", updatedAt: "2026-12-18T10:00:00Z", source: "configmap", reason: null };
 
 /** A valid PromQuery result with no GPU data. */
 const emptyPromResult = { results: [] };
@@ -261,6 +274,7 @@ beforeEach(() => {
   mockCoreV1.mockReturnValue({});
   mockWatchedNamespaces.mockReturnValue(["vst", "rtvi", "agent"]);
   mockS3Bucket.mockReturnValue("test-bucket");
+  mockGetBoxMode.mockResolvedValue(VSS_MODE);
 });
 
 afterEach(() => {
@@ -650,3 +664,65 @@ it.todo(
     "metric payloads; correctness of parseFloat arithmetic is better covered " +
     "by a pure-unit test of a hypothetical exported helper."
 );
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// VSS not running — the page must not wait on the VSS backends
+// ═══════════════════════════════════════════════════════════════════════════════
+
+describe("collectOverviewSnapshot — VSS backends down or paused", () => {
+  beforeEach(() => {
+    setupK8sHappyPath();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("box paused → Kafka, VST and alert-bridge are not probed; their figures read unknown", async () => {
+    mockGetBoxMode.mockResolvedValue(LLM_MODE);
+    const admin = vi.fn();
+    mockGetKafka.mockReturnValue({ status: "connected", instance: { admin } });
+
+    const result = await collectOverviewSnapshot();
+
+    expect(admin).not.toHaveBeenCalled();
+    expect(mockVstListSensors).not.toHaveBeenCalled();
+    expect(mockListIngestingCameras).not.toHaveBeenCalled();
+    for (const entry of Object.values(result.snapshot.kafka)) {
+      expect(entry.retainedMsgs).toBeNull();
+    }
+    expect(Object.keys(result.snapshot.kafka).length).toBeGreaterThan(0);
+    expect(result.snapshot.cameraSim.instanceState).toBe("unreachable");
+    expect(result.snapshot.cameraSim.ingestingCount).toBeUndefined();
+    expect(result.warnings).toContain("VSS is not running.");
+    // The rest of the snapshot still comes from the cluster.
+    expect(result.snapshot.s3.objectCount).toBe(42);
+    expect(Object.keys(result.snapshot.namespaces).length).toBeGreaterThan(0);
+  });
+
+  it("backends that never answer → the snapshot resolves within one probe budget, not their sum", async () => {
+    vi.useFakeTimers();
+    const never = () => new Promise<never>(() => {});
+    mockGetKafka.mockReturnValue({
+      status: "connected",
+      instance: { admin: vi.fn(() => ({ connect: vi.fn(never), disconnect: vi.fn().mockResolvedValue(undefined), fetchTopicOffsets: vi.fn() })) },
+    });
+    mockVstListSensors.mockImplementation(never);
+    mockListIngestingCameras.mockImplementation(never);
+
+    let settled = false;
+    const p = collectOverviewSnapshot().then((r) => {
+      settled = true;
+      return r;
+    });
+    await vi.advanceTimersByTimeAsync(VSS_BACKEND_PROBE_MS);
+    expect(settled).toBe(true);
+
+    const result = await p;
+    expect(result.warnings.some((w) => w.toLowerCase().includes("kafka"))).toBe(true);
+    expect(result.warnings.some((w) => w.toLowerCase().includes("vst"))).toBe(true);
+    expect(result.warnings.some((w) => w.toLowerCase().includes("vlm ingestion"))).toBe(true);
+    expect(result.snapshot.cameraSim.instanceState).toBe("unreachable");
+    expect(result.snapshot.cameraSim.ingestingCount).toBeUndefined();
+  });
+});

@@ -9,6 +9,8 @@ import { createLogger } from "@/lib/logger";
 
 const log = createLogger("overview-collector");
 import { getKafka } from "@/lib/kafka";
+import { getBoxMode } from "@/lib/box-mode";
+import { isBoxPaused, PAUSED_HEADLINE } from "@/lib/box-mode-shared";
 import { bucketStatsCached } from "@/lib/storage-substrate";
 import { bucketTotalsState } from "@/lib/storage/bucket-scan";
 import { s3BucketForRecordings, describeS3Error } from "@/lib/s3";
@@ -30,6 +32,19 @@ export interface OverviewResult {
 export interface PodsResult {
   pods: PodSummary[];
   warnings: string[];
+}
+
+/** Budget for each VSS backend probe (Kafka, VST, alert-bridge) on the
+ *  overview. They run at once, so a dead backend costs the page this long. */
+export const VSS_BACKEND_PROBE_MS = 3_000;
+
+/** Rejects with "<what> timeout after N ms" when `p` has not settled in time. */
+function withinBudget<T>(p: Promise<T>, what: string, ms = VSS_BACKEND_PROBE_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} timeout after ${ms}ms`)), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
 }
 
 function emptySnapshot(takenAt: string): OverviewSnapshot {
@@ -75,6 +90,9 @@ async function collectK8sOverview(
   takenAt: string,
   warnings: string[],
 ): Promise<OverviewSnapshot> {
+  // Read now, used below: whether the AI Factory has the box (VSS at 0).
+  // Cached 10 s, bounded at 3 s, never rejects (box-mode.ts).
+  const boxModeRead = getBoxMode();
   const namespaces: OverviewSnapshot["namespaces"] = {};
   const nsListResults = await Promise.allSettled(
     watchedNamespaces().map(async (ns) => {
@@ -186,63 +204,6 @@ async function collectK8sOverview(
     });
   }
 
-  const kafka: OverviewSnapshot["kafka"] = {};
-  // cluster-refs is the canonical topic source (calibrated per profile). Default
-  // to the two core pipeline topics the alert worker consumes; querying topics
-  // that don't exist on the broker yields null lag for every topic, which the
-  // KPI renders as a false "brokers unreachable". KAFKA_TOPICS overrides.
-  const topics = process.env.KAFKA_TOPICS
-    ? process.env.KAFKA_TOPICS.split(",").map((t) => t.trim()).filter(Boolean)
-    : [CLUSTER.kafka.topics.visionLlm, CLUSTER.kafka.topics.incidents];
-
-  const { instance: kafkaInstance } = getKafka();
-  if (kafkaInstance) {
-    // Hard cap the whole Kafka probe — an unreachable broker otherwise retries
-    // for minutes and hangs the overview page (same guard as the S3 stats
-    // above). On timeout the topics read null = "unreachable", never a false 0.
-    const KAFKA_PROBE_MS = 6_000;
-    const probeKafka = async () => {
-      const admin = kafkaInstance.admin();
-      await admin.connect();
-      try {
-        for (const topic of topics) {
-          // Topic depth = high − low watermark (messages retained in the
-          // topic), NOT consumer-group lag. null = couldn't measure (≠ a real 0).
-          let depth: number | null = null;
-          try {
-            const offsets = await admin.fetchTopicOffsets(topic);
-            depth = offsets.reduce((sum, p) => sum + parseInt(p.high, 10) - parseInt(p.low, 10), 0);
-          } catch {
-            // per-topic failure → leave depth null (unknown), not 0.
-          }
-          kafka[topic] = { topic, retainedMsgs: depth };
-        }
-      } finally {
-        admin.disconnect().catch(() => {});
-      }
-    };
-    try {
-      await Promise.race([
-        probeKafka(),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error(`Kafka probe timeout after ${KAFKA_PROBE_MS}ms`)), KAFKA_PROBE_MS)
-        ),
-      ]);
-    } catch (err) {
-      // Broker unreachable / timed out — lag is unknown, NOT zero. Surfacing 0
-      // here would render a false "OK" while the cluster is actually down.
-      warnings.push(`Kafka admin failed: ${String(err)}`);
-      for (const topic of topics) {
-        if (!kafka[topic]) kafka[topic] = { topic, retainedMsgs: null };
-      }
-    }
-  } else {
-    warnings.push("Kafka not configured — KAFKA_BROKERS not set");
-    for (const topic of topics) {
-      kafka[topic] = { topic, retainedMsgs: null };
-    }
-  }
-
   const bucket = s3BucketForRecordings();
   let s3: OverviewSnapshot["s3"] = {
     bucket,
@@ -281,58 +242,125 @@ async function collectK8sOverview(
     warnings.push(`S3 stats failed: ${describeS3Error(err)}`);
   }
 
+
+  // ── The VSS backends: Kafka, VST, the alert-bridge ─────────────────────────
+  // All three are scaled to 0 while the AI Factory has the box (its GPU mode
+  // is not `vss`), and any of them can be down on a running box. They are
+  // probed at once, each bounded by VSS_BACKEND_PROBE_MS, so a dead backend
+  // costs the page one budget at most — never the sum of their timeouts
+  // (Kafka 6 s + VST 15 s + alert-bridge 15 s, one after the other, made the
+  // overview take 8–27 s with VSS scaled to 0). While the box is paused they
+  // are not probed at all: their figures read unknown, never a false 0.
+  // cluster-refs is the canonical topic source (calibrated per profile). Default
+  // to the two core pipeline topics the alert worker consumes; querying topics
+  // that don't exist on the broker yields null lag for every topic, which the
+  // KPI renders as a false "brokers unreachable". KAFKA_TOPICS overrides.
+  const topics = process.env.KAFKA_TOPICS
+    ? process.env.KAFKA_TOPICS.split(",").map((t) => t.trim()).filter(Boolean)
+    : [CLUSTER.kafka.topics.visionLlm, CLUSTER.kafka.topics.incidents];
+  const kafka: OverviewSnapshot["kafka"] = {};
+  for (const topic of topics) kafka[topic] = { topic, retainedMsgs: null };
+
   let cameraSim: OverviewSnapshot["cameraSim"] = {
     instanceState: "unreachable",
     pathsReady: 0,
     pathsTotal: 0,
     cameras: [],
   };
-  try {
-    // VST is the source-agnostic camera registry — every sensor it records,
-    // regardless of which source (GCP sim, AWS sim, or real cameras) feeds it.
-    // Liveness is the VST sensor's own online state; the console no longer
-    // classifies cameras as synthetic vs real or probes a privileged mediamtx.
-    const vst = await vstListSensors().catch(() => ({
-      sensors: [] as Awaited<ReturnType<typeof vstListSensors>>["sensors"],
-      warning: undefined as string | undefined,
-    }));
-    if (vst.warning) warnings.push(vst.warning);
-    const seen = new Set<string>();
-    const cameras: NonNullable<OverviewSnapshot["cameraSim"]["cameras"]> = [];
-    for (const s of vst.sensors) {
-      const name = typeof s.name === "string" ? s.name : "";
-      if (!name || seen.has(name) || s.status === "removed") continue;
-      seen.add(name);
-      cameras.push({ name, live: s.status === "online" });
-    }
-    cameras.sort((a, b) => a.name.localeCompare(b.name));
-    const liveCount = cameras.filter((c) => c.live).length;
-    cameraSim = {
-      instanceState: vst.warning ? "unreachable" : "running",
-      pathsReady: liveCount,
-      pathsTotal: cameras.length,
-      cameras,
-    };
-  } catch (err) {
-    warnings.push(`VST sensor list failed: ${String(err)}`);
-  }
 
-  // VLM-ingestion count — cameras with an active realtime alert rule, i.e.
-  // actually feeding the alert pipeline (not just VST-registered/online).
-  // Reuses the same signal /cameras surfaces via helpers/ingestion.ts. Kept
-  // separate from the block above so a broken alert-bridge probe degrades
-  // only this sub-count, never the cameras KPI itself.
-  try {
-    const { listIngestingCameras } = await import("@/lib/helpers/ingestion");
-    const { ingesting, warning } = await listIngestingCameras();
-    if (warning) {
-      warnings.push(warning);
+  const vssPaused = isBoxPaused(await boxModeRead);
+  if (vssPaused) {
+    warnings.push(PAUSED_HEADLINE);
+  } else {
+    // Each probe returns its result rather than writing the snapshot, so one
+    // that outlives its budget cannot change what was already returned.
+    const probeKafka = async (): Promise<OverviewSnapshot["kafka"] | string> => {
+      const { instance: kafkaInstance } = getKafka();
+      if (!kafkaInstance) return "Kafka not configured — KAFKA_BROKERS not set";
+      const depths: OverviewSnapshot["kafka"] = {};
+      const admin = kafkaInstance.admin();
+      await admin.connect();
+      try {
+        for (const topic of topics) {
+          // Topic depth = high − low watermark (messages retained in the
+          // topic), NOT consumer-group lag. null = couldn't measure (≠ a real 0).
+          let depth: number | null = null;
+          try {
+            const offsets = await admin.fetchTopicOffsets(topic);
+            depth = offsets.reduce((sum, p) => sum + parseInt(p.high, 10) - parseInt(p.low, 10), 0);
+          } catch {
+            // per-topic failure → leave depth null (unknown), not 0.
+          }
+          depths[topic] = { topic, retainedMsgs: depth };
+        }
+      } finally {
+        admin.disconnect().catch(() => {});
+      }
+      return depths;
+    };
+
+    const probeVst = async () => {
+      // VST is the source-agnostic camera registry — every sensor it records,
+      // regardless of which source (GCP sim, AWS sim, or real cameras) feeds it.
+      // Liveness is the VST sensor's own online state; the console no longer
+      // classifies cameras as synthetic vs real or probes a privileged mediamtx.
+      const vst = await vstListSensors();
+      const seen = new Set<string>();
+      const cameras: NonNullable<OverviewSnapshot["cameraSim"]["cameras"]> = [];
+      for (const s of vst.sensors) {
+        const name = typeof s.name === "string" ? s.name : "";
+        if (!name || seen.has(name) || s.status === "removed") continue;
+        seen.add(name);
+        cameras.push({ name, live: s.status === "online" });
+      }
+      cameras.sort((a, b) => a.name.localeCompare(b.name));
+      const sim: OverviewSnapshot["cameraSim"] = {
+        instanceState: vst.warning ? "unreachable" : "running",
+        pathsReady: cameras.filter((c) => c.live).length,
+        pathsTotal: cameras.length,
+        cameras,
+      };
+      return { sim, warning: vst.warning };
+    };
+
+    // VLM-ingestion = cameras with an active realtime alert rule, i.e.
+    // actually feeding the alert pipeline (not just VST-registered/online).
+    // Reuses the same signal /cameras surfaces via helpers/ingestion.ts.
+    const probeIngestion = async () => {
+      const { listIngestingCameras } = await import("@/lib/helpers/ingestion");
+      return listIngestingCameras();
+    };
+
+    const [kafkaRes, vstRes, ingestRes] = await Promise.allSettled([
+      withinBudget(probeKafka(), "Kafka probe"),
+      withinBudget(probeVst(), "VST sensor list"),
+      withinBudget(probeIngestion(), "alert-bridge rules"),
+    ]);
+    if (kafkaRes.status === "rejected") {
+      // Broker unreachable / timed out — depth stays unknown, NOT zero.
+      // Surfacing 0 here would render a false "OK" while the cluster is down.
+      warnings.push(`Kafka admin failed: ${String(kafkaRes.reason)}`);
+    } else if (typeof kafkaRes.value === "string") {
+      warnings.push(kafkaRes.value);
+    } else {
+      Object.assign(kafka, kafkaRes.value);
+    }
+    if (vstRes.status === "rejected") {
+      warnings.push(`VST sensor list failed: ${String(vstRes.reason)}`);
+    } else {
+      if (vstRes.value.warning) warnings.push(vstRes.value.warning);
+      cameraSim = vstRes.value.sim;
+    }
+    // Kept apart from the VST result so a broken alert-bridge probe degrades
+    // only this sub-count, never the cameras KPI itself.
+    if (ingestRes.status === "rejected") {
+      warnings.push(`VLM ingestion status failed: ${String(ingestRes.reason)}`);
+    } else if (ingestRes.value.warning) {
+      warnings.push(ingestRes.value.warning);
     } else {
       const known = cameraSim.cameras ?? [];
-      cameraSim.ingestingCount = known.filter((c) => ingesting.has(c.name)).length;
+      cameraSim.ingestingCount = known.filter((c) => ingestRes.value.ingesting.has(c.name)).length;
     }
-  } catch (err) {
-    warnings.push(`VLM ingestion status failed: ${String(err)}`);
   }
 
   // Recording-recovery counts — pure in-memory read of the reconcile loop's
