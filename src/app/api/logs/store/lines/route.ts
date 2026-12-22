@@ -3,8 +3,10 @@
 // runs. 400 on a namespace outside COLLECTED_NAMESPACES, or on any value out of
 // bounds; 502 with the reason when Loki cannot be read, so that an empty `lines`
 // always means "no line".
+// 403 in kiosk mode, which hides /logs.
 import { type NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { rejectIfKiosk } from "@/lib/kiosk-server";
 import { isLabelValue, recentLines } from "@/lib/helpers/loki";
 import {
   DEFAULT_LINES,
@@ -24,6 +26,8 @@ function refuse(error: string) {
 export async function GET(req: NextRequest) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const blocked = await rejectIfKiosk();
+  if (blocked) return blocked;
 
   const sp = req.nextUrl.searchParams;
   const namespace = sp.get("namespace") ?? "";

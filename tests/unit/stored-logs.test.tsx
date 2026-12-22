@@ -21,6 +21,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/VisitBeacon", () => ({ tabId: () => "0123456789abcdef" }));
 vi.mock("@/components/logs/PodPicker", () => ({ PodPicker: () => <div data-testid="live-tail" /> }));
 
+import { redirect } from "next/navigation";
+import { KioskProvider } from "@/components/KioskProvider";
 import LogsPage from "@/app/logs/page";
 import { openingRange } from "@/components/logs/StoredLogs";
 
@@ -132,6 +134,40 @@ describe("Stored logs tab", () => {
     expect(get("stored-logs-problem")!.textContent).toContain("connection refused");
     expect(get("stored-lines")).toBeNull();
     expect(container.textContent).not.toContain("No stored line");
+  });
+});
+
+describe("in kiosk mode", () => {
+  const kioskAnswer = () => Response.json({ error: "kiosk mode is read-only" }, { status: 403 });
+
+  it("the tab redirects to the overview and asks for no log", async () => {
+    // As Next does: redirect() throws, so nothing after it renders.
+    vi.mocked(redirect).mockImplementation(() => { throw new Error("NEXT_REDIRECT"); });
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(
+        act(async () => {
+          root.render(
+            <QueryClientProvider client={new QueryClient()}>
+              <KioskProvider initialKiosk><LogsPage /></KioskProvider>
+            </QueryClientProvider>,
+          );
+        }),
+      ).rejects.toThrow("NEXT_REDIRECT");
+      expect(redirect).toHaveBeenCalledWith("/");
+      expect(asked.filter((u) => u.startsWith("/api/logs"))).toEqual([]);
+    } finally {
+      vi.mocked(redirect).mockReset();
+      quiet.mockRestore();
+    }
+  });
+
+  it("a tab opened before kiosk mode says why its lines are refused, and shows none", async () => {
+    linesAnswer = kioskAnswer;
+    await render();
+    await pickAgent();
+    expect(get("stored-logs-problem")!.textContent).toContain("this browser is in kiosk mode, which hides the logs");
+    expect(get("stored-lines")).toBeNull();
   });
 });
 

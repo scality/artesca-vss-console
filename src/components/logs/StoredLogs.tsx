@@ -20,6 +20,8 @@ import {
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { cache: "no-store" });
   const body = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+  // Kiosk mode hides /logs; a tab opened before the browser entered it lands here.
+  if (res.status === 403) throw new Error("this browser is in kiosk mode, which hides the logs; leave kiosk mode to read them");
   if (!res.ok) throw new Error(body?.error ?? `the console answered HTTP ${res.status}`);
   if (!body) throw new Error("the console's answer is not the expected one; reload the page and sign in again");
   return body;

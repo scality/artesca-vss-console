@@ -6,16 +6,21 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockAuth, LOKI } = vi.hoisted(() => {
+const { mockAuth, mockKiosk, LOKI } = vi.hoisted(() => {
   const LOKI = "http://loki.example:3100";
   process.env.LOKI_URL = `${LOKI}/`; // a trailing slash is dropped
-  return { mockAuth: vi.fn(), LOKI };
+  return { mockAuth: vi.fn(), mockKiosk: { value: undefined as string | undefined }, LOKI };
 });
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+// The real rejectIfKiosk runs, on this cookie.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: (n: string) => (n === "kiosk" && mockKiosk.value ? { name: n, value: mockKiosk.value } : undefined) }),
+}));
 
 import { CLUSTER } from "@/lib/cluster-refs";
 import { COLLECTED_NAMESPACES, MAX_FILTER_LEN, MAX_LINES, MAX_LINE_CHARS, isCollectedNamespace } from "@/lib/log-store-shared";
 import {
+  MAX_ANSWER_BYTES,
   collectedSelector,
   componentSelector,
   isLabelValue,
@@ -250,6 +255,73 @@ describe("recentLines", () => {
   });
 });
 
+describe("the size of an answer", () => {
+  const CHUNK = 1_000_000;
+  const TOO_LARGE = "Loki's answer is larger than 16 MB, the most the console reads";
+  /** An answer that never ends by itself; counts what the reader pulled. */
+  function endless() {
+    const seen = { bytes: 0, cancelled: false };
+    const chunk = new Uint8Array(CHUNK).fill(0x20);
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(c) {
+          // A reader without a cap fails here instead of filling the memory.
+          if (seen.bytes >= 3 * MAX_ANSWER_BYTES) return c.close();
+          seen.bytes += CHUNK;
+          c.enqueue(chunk);
+        },
+        cancel() { seen.cancelled = true; },
+      },
+      { highWaterMark: 0 },
+    );
+    return { res: new Response(body), seen };
+  }
+
+  it("lines: reading stops at the cap, the connection is dropped, and the reason says what to do", async () => {
+    const { res, seen } = endless();
+    const r = await recentLines("console", "console", {}, vi.fn(async () => res));
+    expect(r).toEqual({ problem: `${TOO_LARGE}; a shorter range or a text filter makes it smaller` });
+    expect(seen).toEqual({ bytes: MAX_ANSWER_BYTES + CHUNK, cancelled: true });
+  });
+
+  it("an answer of exactly the cap is read, one byte more is not", async () => {
+    const answer = JSON.stringify({ status: "success", data: { result: [{ stream: {}, values: [[NS, "é🎥"]] }] } });
+    const pad = MAX_ANSWER_BYTES - Buffer.byteLength(answer);
+    const at = (extra: number) =>
+      recentLines("console", "console", {}, vi.fn(async () => new Response(answer + " ".repeat(pad + extra))));
+    expect(await at(0)).toMatchObject({ lines: [{ line: "é🎥" }] });
+    expect(await at(1)).toMatchObject({ problem: expect.stringContaining("larger than 16 MB") });
+  });
+
+  it("a character split between two chunks is kept whole", async () => {
+    const bytes = new TextEncoder().encode(
+      JSON.stringify({ status: "success", data: { result: [{ stream: {}, values: [[NS, "é🎥"]] }] } }),
+    );
+    const body = new ReadableStream<Uint8Array>({
+      start(c) { for (const b of bytes) c.enqueue(new Uint8Array([b])); c.close(); },
+    });
+    expect(await recentLines("console", "console", {}, vi.fn(async () => new Response(body)))).toMatchObject({ lines: [{ line: "é🎥" }] });
+  });
+
+  it("the summary: each of its four reads is capped and says so", async () => {
+    const over = async (path: string) => {
+      const seen: Array<ReturnType<typeof endless>["seen"]> = [];
+      const s = await logStoreSummary(
+        fakeLoki({ [path]: () => { const e = endless(); seen.push(e.seen); return e.res; } }).f,
+      );
+      expect(seen.length, path).toBeGreaterThan(0);
+      for (const x of seen) expect(x, path).toEqual({ bytes: MAX_ANSWER_BYTES + CHUNK, cancelled: true });
+      return s;
+    };
+    expect(await over("/loki/api/v1/series")).toMatchObject({ state: "error", problem: TOO_LARGE });
+    expect(await over("/config")).toMatchObject({
+      state: "ok", bucket: null, retention: null, warning: `Could not read where the logs are kept (${TOO_LARGE}).`,
+    });
+    expect(await over("/loki/api/v1/query")).toMatchObject({ state: "ok", warning: `Could not read lines per hour (${TOO_LARGE}).` });
+    expect(await over("/loki/api/v1/query_range")).toMatchObject({ state: "ok", warning: "Could not read the last line of some components." });
+  });
+});
+
 describe("routes", () => {
   let loki: ReturnType<typeof fakeLoki>;
   beforeEach(() => {
@@ -257,7 +329,10 @@ describe("routes", () => {
     loki = fakeLoki();
     vi.stubGlobal("fetch", loki.f);
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    mockKiosk.value = undefined;
+    vi.unstubAllGlobals();
+  });
 
   const store = (q: Record<string, string> = {}) =>
     storeGET(new NextRequest(`http://x/api/logs/store?${new URLSearchParams(q)}`));
@@ -272,6 +347,16 @@ describe("routes", () => {
     mockAuth.mockResolvedValue(null);
     expect((await store()).status).toBe(401);
     expect((await lines()).status).toBe(401);
+    expect(loki.f).not.toHaveBeenCalled();
+  });
+  it("store: 403 in kiosk mode, and Loki is not called", async () => {
+    mockKiosk.value = "1";
+    expect((await store()).status).toBe(403);
+    expect(loki.f).not.toHaveBeenCalled();
+  });
+  it("lines: 403 in kiosk mode, and Loki is not called", async () => {
+    mockKiosk.value = "1";
+    expect((await lines()).status).toBe(403);
     expect(loki.f).not.toHaveBeenCalled();
   });
   it("both routes refuse a namespace that is not collected, before calling Loki", async () => {

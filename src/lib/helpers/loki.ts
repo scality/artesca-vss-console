@@ -34,6 +34,9 @@ const READY_TIMEOUT_MS = 3_000;
 /** For all the "last line" lookups together; what is not answered by then reads unknown. */
 const LAST_LINE_BUDGET_MS = 8_000;
 const LAST_LINE_CONCURRENCY = 6;
+/** The most of one answer that is read: 1,000 lines at Loki's 256 KB line maximum would be 256 MB. */
+export const MAX_ANSWER_BYTES = 16_000_000;
+const TOO_LARGE = `Loki's answer is larger than ${MAX_ANSWER_BYTES / 1_000_000} MB, the most the console reads`;
 
 const LISTED_OVER_MS = 7 * 24 * 3600 * 1000;
 
@@ -90,24 +93,52 @@ function failure(err: unknown): string {
   return typeof code === "string" ? code : "connection failed";
 }
 
-type Answer = { ok: true; body: unknown } | { ok: false; reason: string };
+type Answer<T> = { ok: true; body: T } | { ok: false; reason: string };
 
-async function getJson(
+/**
+ * A response's text, or null once it passes MAX_ANSWER_BYTES: the rest is not
+ * read and the connection is dropped. Counts the bytes received, after
+ * decompression, so neither a missing nor a compressed content-length matters.
+ */
+async function readBounded(resp: Response): Promise<string | null> {
+  if (!resp.body) return "";
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return text + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > MAX_ANSWER_BYTES) {
+      reader.cancel().catch(() => {});
+      return null;
+    }
+    text += decoder.decode(value, { stream: true });
+  }
+}
+
+/** The only place a Loki body is read. */
+async function getText(
   fetchImpl: FetchLike,
   url: string,
   signal: AbortSignal = AbortSignal.timeout(QUERY_TIMEOUT_MS),
-): Promise<Answer> {
-  let resp: Response;
-  let text: string;
+): Promise<Answer<string>> {
   try {
-    resp = await fetchImpl(url, { signal, cache: "no-store" });
+    const resp = await fetchImpl(url, { signal, cache: "no-store" });
     if (!resp.ok) return { ok: false, reason: `Loki returned HTTP ${resp.status}` };
-    text = await resp.text();
+    const body = await readBounded(resp);
+    return body === null ? { ok: false, reason: TOO_LARGE } : { ok: true, body };
   } catch (err) {
     return { ok: false, reason: `Loki did not answer: ${failure(err)}` };
   }
+}
+
+async function getJson(fetchImpl: FetchLike, url: string, signal?: AbortSignal): Promise<Answer<unknown>> {
+  const res = await getText(fetchImpl, url, signal);
+  if (!res.ok) return res;
   try {
-    const body = JSON.parse(text) as { status?: unknown } | null;
+    const body = JSON.parse(res.body) as { status?: unknown } | null;
     if (body && body.status === "success") return { ok: true, body };
   } catch {
     // reported below
@@ -185,13 +216,13 @@ export async function logStoreSummary(fetchImpl: FetchLike = fetch): Promise<Log
   const hour = new URLSearchParams({
     query: `sum by (namespace, component) (count_over_time(${collectedSelector()}[1h]))`,
   });
-  const [where, listed, counts] = await Promise.all([
-    fetchImpl(`${url}/config`, { signal: AbortSignal.timeout(QUERY_TIMEOUT_MS), cache: "no-store" })
-      .then(async (r) => (r.ok ? parseLokiConfig(await r.text()) : NONE))
-      .catch(() => NONE), // where and how long read "unknown"; the list is still useful
+  const [config, listed, counts] = await Promise.all([
+    getText(fetchImpl, `${url}/config`),
     getJson(fetchImpl, `${url}/loki/api/v1/series?${series}`),
     getJson(fetchImpl, `${url}/loki/api/v1/query?${hour}`),
   ]);
+  // Unread, where and how long show as "unknown"; the list is still useful.
+  const where = config.ok ? parseLokiConfig(config.body) : NONE;
   if (!listed.ok) return { ...empty, ...where, state: "error", problem: listed.reason };
 
   const perHour = new Map<string, number>();
@@ -235,6 +266,7 @@ export async function logStoreSummary(fetchImpl: FetchLike = fetch): Promise<Log
   );
 
   const missing: string[] = [];
+  if (!config.ok) missing.push(`where the logs are kept (${config.reason})`);
   if (!counts.ok) missing.push(`lines per hour (${counts.reason})`);
   if (components.some((c) => c.lastLineAt === null)) missing.push("the last line of some components");
   return {
@@ -269,7 +301,10 @@ export async function recentLines(
     since: opts.since ?? "1h",
   });
   const res = await getJson(fetchImpl, `${base.url}/loki/api/v1/query_range?${q}`);
-  if (!res.ok) return { problem: res.reason };
+  if (!res.ok) {
+    const hint = res.reason === TOO_LARGE ? "; a shorter range or a text filter makes it smaller" : "";
+    return { problem: res.reason + hint };
+  }
 
   const rows: Array<{ ns: string; line: StoredLine }> = [];
   for (const s of (res.body as LokiStreams).data?.result ?? []) {
