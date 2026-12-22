@@ -138,7 +138,7 @@ describe("Stored logs tab", () => {
 });
 
 describe("in kiosk mode", () => {
-  const kioskAnswer = () => Response.json({ error: "kiosk mode is read-only" }, { status: 403 });
+  const refusedWith = (body: BodyInit | null) => () => new Response(body, { status: 403 });
 
   it("the tab redirects to the overview and asks for no log", async () => {
     // As Next does: redirect() throws, so nothing after it renders.
@@ -162,12 +162,22 @@ describe("in kiosk mode", () => {
     }
   });
 
-  it("a tab opened before kiosk mode says why its lines are refused, and shows none", async () => {
-    linesAnswer = kioskAnswer;
+  it.each([
+    ["the server's reason", JSON.stringify({ error: "the reason the server gave" }), "the reason the server gave."],
+    ["the status when the refusal has no reason", JSON.stringify({}), "the console answered HTTP 403."],
+    ["the status when the refusal is not JSON", "<html>", "the console answered HTTP 403."],
+  ])("a tab opened before kiosk mode shows %s, and no line", async (_what, body, shown) => {
     await render();
     await pickAgent();
-    expect(get("stored-logs-problem")!.textContent).toContain("this browser is in kiosk mode, which hides the logs");
+    expect(get("stored-lines")!.textContent).toContain("hello");
+    linesAnswer = refusedWith(body);
+    const reload = [...container.querySelectorAll("button")].find((b) => b.textContent === "Reload")!;
+    await act(async () => reload.click());
+    await settle();
+    expect(get("stored-logs-problem")!.textContent).toContain(shown);
+    expect(get("stored-logs-problem")!.textContent).not.toContain("kiosk");
     expect(get("stored-lines")).toBeNull();
+    expect(container.textContent).not.toContain("hello");
   });
 });
 

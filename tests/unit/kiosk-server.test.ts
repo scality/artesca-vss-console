@@ -59,4 +59,11 @@ describe("rejectIfKiosk", () => {
     const body = await result!.json();
     expect(body).toEqual({ error: "kiosk mode is read-only" });
   });
+
+  it("answers the route's own message when it gives one", async () => {
+    mockedCookies.mockResolvedValue(makeCookieStore({ kiosk: "1" }) as never);
+    const result = await rejectIfKiosk("not on this screen");
+    expect(result!.status).toBe(403);
+    expect(await result!.json()).toEqual({ error: "not on this screen" });
+  });
 });

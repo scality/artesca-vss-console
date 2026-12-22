@@ -6,7 +6,7 @@
 // 403 in kiosk mode, which hides /logs.
 import { type NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { rejectIfKiosk } from "@/lib/kiosk-server";
+import { KIOSK_HIDES_LOGS, rejectIfKiosk } from "@/lib/kiosk-server";
 import { isLabelValue, recentLines } from "@/lib/helpers/loki";
 import {
   DEFAULT_LINES,
@@ -26,7 +26,7 @@ function refuse(error: string) {
 export async function GET(req: NextRequest) {
   const session = await auth();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const blocked = await rejectIfKiosk();
+  const blocked = await rejectIfKiosk(KIOSK_HIDES_LOGS);
   if (blocked) return blocked;
 
   const sp = req.nextUrl.searchParams;

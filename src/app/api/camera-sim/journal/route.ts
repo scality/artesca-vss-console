@@ -2,9 +2,11 @@
 // SSE: SSH to camera-sim EC2 and stream `sudo journalctl -fu camera-sim --output=json`.
 // Each JSON line from journalctl is parsed and emitted as an SSE event.
 // Auth required. Disconnects clean the SSH stream.
+// 403 in kiosk mode, which hides /logs.
 
 import { type NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { KIOSK_HIDES_LOGS, rejectIfKiosk } from "@/lib/kiosk-server";
 import { createSseResponse } from "@/lib/streams/sse";
 import { Client, type ConnectConfig } from "ssh2";
 import * as fs from "fs";
@@ -36,6 +38,8 @@ export async function GET(req: NextRequest) {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const blocked = await rejectIfKiosk(KIOSK_HIDES_LOGS);
+  if (blocked) return blocked;
 
   return createSseResponse<JournalEntry>(req.signal, (write) => {
     return new Promise<() => void>((resolve, reject) => {

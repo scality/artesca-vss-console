@@ -302,7 +302,7 @@ export async function recentLines(
   });
   const res = await getJson(fetchImpl, `${base.url}/loki/api/v1/query_range?${q}`);
   if (!res.ok) {
-    const hint = res.reason === TOO_LARGE ? "; a shorter range or a text filter makes it smaller" : "";
+    const hint = res.reason === TOO_LARGE ? "; a shorter range or a text filter may make it smaller" : "";
     return { problem: res.reason + hint };
   }
 

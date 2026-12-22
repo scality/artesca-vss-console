@@ -4,6 +4,8 @@
  * injected fetch; the routes are tested through a stubbed global fetch.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { NextRequest } from "next/server";
 
 const { mockAuth, mockKiosk, LOKI } = vi.hoisted(() => {
@@ -255,6 +257,43 @@ describe("recentLines", () => {
   });
 });
 
+describe("a Loki that starts answering, then stalls", () => {
+  const loki = CLUSTER.loki as { url: string | null };
+  const configured = loki.url;
+  // A real server and the real fetch: what is tested is that the time limit
+  // still holds while the body is read, after the headers arrived.
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.write('{"status":"success","data":');
+  });
+  beforeEach(async () => {
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    loki.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms / 5)); // 5 s would be a slow test
+  });
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    loki.url = configured;
+    server.closeAllConnections();
+    await new Promise((done) => server.close(done));
+  });
+
+  it("the lines are given up on, with no answer in time as the reason", async () => {
+    let started = 0;
+    const f = async (url: string, init?: RequestInit) => {
+      const res = await fetch(url, init);
+      started = res.status;
+      return res;
+    };
+    const waited = new Promise((done) => setTimeout(done, 3_000, "still waiting after 3 s"));
+    expect(await Promise.race([recentLines("console", "console", {}, f), waited])).toEqual({
+      problem: "Loki did not answer: no answer in time",
+    });
+    expect(started).toBe(200);
+  });
+});
+
 describe("the size of an answer", () => {
   const CHUNK = 1_000_000;
   const TOO_LARGE = "Loki's answer is larger than 16 MB, the most the console reads";
@@ -280,7 +319,7 @@ describe("the size of an answer", () => {
   it("lines: reading stops at the cap, the connection is dropped, and the reason says what to do", async () => {
     const { res, seen } = endless();
     const r = await recentLines("console", "console", {}, vi.fn(async () => res));
-    expect(r).toEqual({ problem: `${TOO_LARGE}; a shorter range or a text filter makes it smaller` });
+    expect(r).toEqual({ problem: `${TOO_LARGE}; a shorter range or a text filter may make it smaller` });
     expect(seen).toEqual({ bytes: MAX_ANSWER_BYTES + CHUNK, cancelled: true });
   });
 
@@ -351,12 +390,16 @@ describe("routes", () => {
   });
   it("store: 403 in kiosk mode, and Loki is not called", async () => {
     mockKiosk.value = "1";
-    expect((await store()).status).toBe(403);
+    const res = await store();
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toContain("kiosk mode, which hides the logs");
     expect(loki.f).not.toHaveBeenCalled();
   });
   it("lines: 403 in kiosk mode, and Loki is not called", async () => {
     mockKiosk.value = "1";
-    expect((await lines()).status).toBe(403);
+    const res = await lines();
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toContain("kiosk mode, which hides the logs");
     expect(loki.f).not.toHaveBeenCalled();
   });
   it("both routes refuse a namespace that is not collected, before calling Loki", async () => {

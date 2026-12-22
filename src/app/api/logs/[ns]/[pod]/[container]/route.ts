@@ -3,9 +3,11 @@
 // Query params:
 //   tailLines  (number, default 100)
 //   timestamps (bool,   default false)
+// 403 in kiosk mode, which hides /logs.
 
 import { type NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { KIOSK_HIDES_LOGS, rejectIfKiosk } from "@/lib/kiosk-server";
 import { createSseResponse } from "@/lib/streams/sse";
 import { Log } from "@kubernetes/client-node";
 import { PassThrough } from "stream";
@@ -40,6 +42,8 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const blocked = await rejectIfKiosk(KIOSK_HIDES_LOGS);
+  if (blocked) return blocked;
 
   const { ns, pod, container } = await params;
 

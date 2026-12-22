@@ -1,12 +1,13 @@
 /**
  * Unit tests for GET /api/logs/[ns]/[pod]/[container]
  *
- * The route has three layers:
+ * The route has four layers:
  *   1. Auth guard          → 401 if no session
- *   2. Namespace allowlist → 403 if ns not in set
- *   3. SSE stream          → 200 text/event-stream
+ *   2. Kiosk guard         → 403 if the browser is in kiosk mode
+ *   3. Namespace allowlist → 403 if ns not in set
+ *   4. SSE stream          → 200 text/event-stream
  *
- * Layer 3 uses real @kubernetes/client-node KubeConfig+Log (not coreV1) and
+ * Layer 4 uses real @kubernetes/client-node KubeConfig+Log (not coreV1) and
  * createSseResponse, which opens a ReadableStream.  We mock the heavy deps
  * (KubeConfig, Log, createSseResponse) to avoid needing a real K8s cluster.
  *
@@ -23,12 +24,14 @@ import { NextRequest } from "next/server";
 
 const {
   mockAuth,
+  mockKiosk,
   mockLogLog,
   mockKubeConfigCtor,
   MockLogClass,
   mockCreateSseResponse,
 } = vi.hoisted(() => {
   const mockAuth = vi.fn();
+  const mockKiosk = { value: undefined as string | undefined };
   const mockLogLog = vi.fn().mockResolvedValue(new AbortController());
   const mockKubeConfigCtor = vi.fn().mockImplementation(function () {
     return {
@@ -48,6 +51,7 @@ const {
 
   return {
     mockAuth,
+    mockKiosk,
     mockLogLog,
     mockKubeConfigCtor,
     MockLogClass,
@@ -58,6 +62,11 @@ const {
 // ── Module mocks ─────────────────────────────────────────────────────────────
 
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+
+// The real rejectIfKiosk runs, on this cookie.
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: (n: string) => (n === "kiosk" && mockKiosk.value ? { name: n, value: mockKiosk.value } : undefined) }),
+}));
 
 vi.mock("@/lib/streams/sse", () => ({ createSseResponse: mockCreateSseResponse }));
 
@@ -115,6 +124,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
+  mockKiosk.value = undefined;
 });
 
 // ── Tests ────────────────────────────────────────────────────────────────────
@@ -174,6 +184,15 @@ describe("GET /api/logs/[ns]/[pod]/[container]", () => {
     const res = await GET(req, makeParams("vst", "pod-1", "ctr-1"));
 
     expect(res.status).toBe(403);
+  });
+
+  it("kiosk mode: 403 with the reason, and no log stream is opened", async () => {
+    mockKiosk.value = "1";
+    const res = await GET(makeRequest("vst", "pod-1", "ctr-1"), makeParams("vst", "pod-1", "ctr-1"));
+
+    expect(res.status).toBe(403);
+    expect((await res.json()).error).toContain("kiosk mode, which hides the logs");
+    expect(mockCreateSseResponse).not.toHaveBeenCalled();
   });
 
   it("tailLines clamp: ?tail=99999 clamps to 5000 (route Math.min cap)", async () => {
