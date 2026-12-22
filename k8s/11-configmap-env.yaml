@@ -93,6 +93,9 @@ data:
   # ServiceMonitor discovery) and holds 0 GPU series; metalk8s-monitoring is the
   # one that scrapes the observability/ DCGM ServiceMonitor (DCGM_FI_DEV_GPU_*).
   PROMETHEUS_URL: "http://prometheus-operated.metalk8s-monitoring.svc.cluster.local:9090"
+  # Stored logs (/logs → Stored logs): Loki of the log-shipping add-on. Unset, or no
+  # Loki at this address: the tab says so, with the reason.
+  LOKI_URL: "http://loki.observability.svc.cluster.local:3100"
 
   # ── Grafana (historical GPU graphs link surfaced on the Overview page) ──────────
   # ARTESCA's Grafana behind the :8443 shell-UI ingress. <base-domain> is the

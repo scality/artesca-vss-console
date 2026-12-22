@@ -238,6 +238,13 @@ const PROMETHEUS_URL =
   process.env.PROMETHEUS_URL ??
   "http://prometheus-operated.metalk8s-monitoring.svc.cluster.local:9090";
 
+// ─── Loki (the stack's stored logs) ───────────────────────────────────────────
+// Container logs of the VSS namespaces and of the console, shipped by a log
+// collector on each node into Loki, whose data is in an S3 bucket of the
+// stack's object store. No default: log shipping is an add-on, and with LOKI_URL
+// unset the /logs page says so instead of probing an address nobody configured.
+const LOKI_URL = process.env.LOKI_URL?.trim().replace(/\/+$/, "") || null;
+
 // ─── Grafana (historical GPU graphs) ──────────────────────────────────────────
 // ARTESCA's Grafana lives behind the :8443 shell-UI ingress. Dynamic per
 // instance: explicit GRAFANA_URL wins, else derive from the node public IP the
@@ -758,6 +765,9 @@ export const CLUSTER = {
   },
   prometheus: {
     url: PROMETHEUS_URL,
+  },
+  loki: {
+    url: LOKI_URL,
   },
   grafana: {
     url: GRAFANA_URL,
