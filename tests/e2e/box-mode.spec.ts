@@ -1,5 +1,5 @@
 // The AI Factory GPU mode as an operator sees it: the full-screen pause screen
-// (PausedScreen) on every page while the box is not in `vss` mode, the
+// (PausedScreen) on every page but the stored logs while the box is not in `vss` mode, the
 // full-screen notice in kiosk mode, and no AI Factory link anywhere in the UI.
 //
 // /api/box-mode is stubbed in the browser, so the spec is independent of any
@@ -24,6 +24,7 @@ test.describe("box GPU mode", () => {
   // (see kiosk.spec.ts); /about is the lightest page that renders the Shell.
   test.beforeEach(() => test.setTimeout(45_000));
 
+  // The pause screen's one link is the stored logs (next test).
   test("llm mode: the whole console is the pause screen, with Start VSS and no AI Factory link", async ({ page }) => {
     await stubBoxMode(page, LLM);
     await page.goto("/about");
@@ -39,6 +40,32 @@ test.describe("box GPU mode", () => {
     // No dashboard, no header, no sidebar: the pause screen is the whole console.
     await expect(page.locator("nav")).toHaveCount(0);
     await expect(page.locator("header")).toHaveCount(0);
+  });
+
+  test("llm mode: the pause screen leads to the stored logs, the one tab that stays readable", async ({ page }) => {
+    await stubBoxMode(page, LLM);
+    await page.route("**/api/logs/store", (route) =>
+      route.fulfill({
+        json: {
+          state: "ok", problem: null, warning: null, bucket: "logs", endpoint: null, retention: "2w",
+          components: [{ namespace: "vss-base", component: "vss-agent", linesLastHour: 0, lastLineAt: "2026-10-01T10:40:00.000Z" }],
+        },
+      }),
+    );
+    await page.route("**/api/logs/store/lines?*", (route) =>
+      route.fulfill({
+        json: { truncated: false, lines: [{ ts: "2026-10-01T10:40:00.000Z", pod: "vss-agent-0", container: "c", line: "last words" }] },
+      }),
+    );
+    await page.goto("/about");
+    await page.getByTestId("box-mode-pause").getByRole("link", { name: "Read the stored logs" }).click();
+    await expect(page.getByTestId("paused-readable-notice")).toContainText("VSS is not running.", { timeout: 20_000 });
+    await page.getByRole("button", { name: "vss-agent" }).click();
+    await expect(page.getByTestId("stored-lines")).toContainText("last words");
+    // The live tab, one click away, is still the pause screen.
+    await page.getByRole("tab", { name: "Pod logs" }).click();
+    await expect(page.getByTestId("box-mode-pause")).toBeVisible();
+    await expect(page).toHaveURL(/tab=pods/);
   });
 
   test("vss mode: the console renders, and no AI Factory link anywhere", async ({ page }) => {

@@ -41,7 +41,8 @@ able to run the demo from one browser tab, not four tabs plus a terminal.
 - Mobile-first. The showroom has a laptop + projector; responsive to iPad
   breakpoint is sufficient.
 - Logging aggregation / long-term observability. Grafana + Loki are a
-  separate track; the console tails live logs but does not retain them.
+  separate track; the console tails live logs and reads the ones Loki holds,
+  but retains none itself.
 - Replacing the existing UIs. The VSS agent chat UI (:3000) and alert
   dashboard (:9100) remain — the console embeds / links to them.
 
@@ -187,7 +188,7 @@ others are hidden in kiosk mode.
 | `/test-footage` | — | Upload a video file and replay it as a camera through the real pipeline (RTSP → VST → VLM → scenarios) to test the prompt and alert rules on actual frames. Loop or one-shot; optionally pauses live-camera analysis so the GPU is dedicated to the run. |
 | `/profiles` | — | **Save / load named demo profiles** — a profile bundles scenarios + VLM prompt + cameras + rtvi tuning + alert tuning + NIM model into one object stored in a `console-profiles` ConfigMap. Use cases: "pyramid-jun-8" config snapshotted after rehearsal; "aarco-oct" variant; roll back to a known-good before a new demo. Load applies every component atomically. |
 | `/secrets` | — | **Secret rotation UI** — NGC key, NVIDIA API key, HuggingFace token, Slack webhook, console auth password. Paste a new value, confirm, and the console patches the target K8s Secret + rolls the consuming Deployment. |
-| `/logs` | — | Log streamer — pick a pod + container → live tail via SSE. Filter regex, pause/resume, download last N lines. Camera-sim `journalctl -fu camera-sim` available via an SSH tail. |
+| `/logs` | — | Log streamer — pick a pod + container → live tail via SSE. Filter regex, pause/resume, download last N lines. Camera-sim `journalctl -fu camera-sim` available via an SSH tail. **Stored logs** tab: the recent lines of any component as kept in S3 by Loki, also for a pod that no longer runs. |
 | `/diagnostics` | — | On-demand runs of `scripts/validate-manifests.sh`, smoke tests per phase, `kubectl get events -A`, GPU state on the cluster's actual GPU node(s) (DCGM via Prometheus — `collectGpuAllocation()` in [`src/lib/gpu-allocation.ts`](../src/lib/gpu-allocation.ts)), `nvidia-smi` on the camera-sim host (`CAMERA_SIM_HOST`, over SSH — skipped when unset; this is a diagnostic of that host, not of the GPU node), `kubectl top`. **VST Storage panel**: live S3 PUT rate + bytes/sec to `nvidia-vss-video`, local `vst-video` emptyDir fill % against its 500 GiB limit, segment size distribution (last 200 objects), recorder frame-drop counter, last 20 objects in the bucket with sensor_id / timestamp / size. Results rendered inline. |
 | `/sizing-studio` | — | Embeds the standalone `sizing-studio.html` static tool (served from `public/`) in an iframe — sizes cameras, light-rails, AKHET® servers, GPUs/AI systems, and ARTESCA storage for a store by surface area and use case. "Open full screen" opens the same page directly, outside the iframe. |
 | `/settings` | — | Console-level config: kiosk-mode toggle persistence, feature flags, SSH key rotation for camera-sim, inspect current ServiceAccount permissions. Network access is **not** here — see decision F. |

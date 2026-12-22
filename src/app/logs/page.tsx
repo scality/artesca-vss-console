@@ -1,14 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { useRef, useState } from "react";
-import { redirect } from "next/navigation";
+import { Suspense, useRef, useState } from "react";
+import { redirect, useSearchParams } from "next/navigation";
 import { useKiosk } from "@/components/KioskProvider";
 import { Shell } from "@/components/Shell";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PodPicker } from "@/components/logs/PodPicker";
 import { LogStream } from "@/components/logs/LogStream";
 import { LogFilterBar } from "@/components/logs/LogFilterBar";
+import { StoredLogs } from "@/components/logs/StoredLogs";
 
 interface Selection {
   namespace: string;
@@ -16,9 +17,31 @@ interface Selection {
   container: string;
 }
 
+const TABS = ["pods", "stored", "camera-sim"] as const;
+type Tab = (typeof TABS)[number];
+
+// useSearchParams on a prerendered page needs a Suspense boundary (Next 16).
 export default function LogsPage() {
+  return (
+    <Suspense fallback={<Shell>{null}</Shell>}>
+      <Logs />
+    </Suspense>
+  );
+}
+
+function Logs() {
   const { kiosk } = useKiosk();
   if (kiosk) redirect("/");
+
+  // The tab is in the URL (?tab=stored), so the pause screen can link to the
+  // one that stays readable while the box is paused.
+  const asked = useSearchParams()?.get("tab");
+  const tab: Tab = TABS.find((t) => t === asked) ?? "pods";
+  function selectTab(next: string) {
+    const params = new URLSearchParams(window.location.search);
+    params.set("tab", next);
+    window.history.replaceState(null, "", `?${params}`);
+  }
 
   const [selection, setSelection] = useState<Selection | null>(null);
   const [filter, setFilter] = useState("");
@@ -40,18 +63,19 @@ export default function LogsPage() {
   }
 
   return (
-    <Shell>
+    <Shell readableWhilePaused={tab === "stored"}>
       <div className="space-y-6">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Logs</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Live log streaming from any pod container, plus the camera-sim journal.
+            Live log streaming from any pod container, the stack&apos;s stored logs (kept in S3), and the camera-sim journal.
           </p>
         </div>
 
-        <Tabs defaultValue="pods">
+        <Tabs value={tab} onValueChange={selectTab}>
           <TabsList>
             <TabsTrigger value="pods">Pod logs</TabsTrigger>
+            <TabsTrigger value="stored">Stored logs</TabsTrigger>
             <TabsTrigger value="camera-sim">Camera-sim journal</TabsTrigger>
           </TabsList>
 
@@ -83,6 +107,10 @@ export default function LogsPage() {
                 Select a pod to start streaming logs.
               </div>
             )}
+          </TabsContent>
+
+          <TabsContent value="stored" className="space-y-4 mt-4">
+            <StoredLogs />
           </TabsContent>
 
           <TabsContent value="camera-sim" className="space-y-4 mt-4">

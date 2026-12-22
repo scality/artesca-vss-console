@@ -1,11 +1,12 @@
 "use client";
 
 import { useLayoutEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { useKiosk } from "./KioskProvider";
 import { useBoxMode } from "./BoxModeProvider";
-import { isBoxPaused } from "@/lib/box-mode-shared";
+import { isBoxPaused, PAUSED_HEADLINE } from "@/lib/box-mode-shared";
 import { BoxModeBanner } from "./BoxModeBanner";
 import { PausedScreen } from "./PausedScreen";
 import { Nav } from "./Nav";
@@ -16,6 +17,10 @@ import { cn } from "@/lib/utils";
 interface ShellProps {
   children: React.ReactNode;
   className?: string;
+  /** This view stays readable while the box is paused: it holds no live state
+   *  (the stored logs). It then renders under the header, without the sidebar —
+   *  every other page is the pause screen. */
+  readableWhilePaused?: boolean;
 }
 
 /** Sidebar scroll offset, kept per tab. Every page renders its own Shell, so
@@ -24,7 +29,7 @@ const SIDEBAR_SCROLL_KEY = "console:sidebar:scrollTop";
 /** PortalHeader's height until it is measured: py-3, the h-6 logo, its 1px border. */
 const HEADER_HEIGHT_FALLBACK = "calc(3rem + 1px)";
 
-export function Shell({ children, className }: ShellProps) {
+export function Shell({ children, className, readableWhilePaused = false }: ShellProps) {
   const { kiosk } = useKiosk();
   const pathname = usePathname();
   const boxMode = useBoxMode();
@@ -76,7 +81,8 @@ export function Shell({ children, className }: ShellProps) {
   // failures. Kiosk keeps its own full-screen notice (BoxModeBanner below);
   // Exit kiosk stays above it. The mode poll lives here, so the console comes
   // back by itself when the box switches to vss.
-  if (!kiosk && boxMode && isBoxPaused(boxMode)) {
+  const paused = !kiosk && !!boxMode && isBoxPaused(boxMode);
+  if (paused && !readableWhilePaused) {
     return <PausedScreen boxMode={boxMode} />;
   }
 
@@ -101,7 +107,7 @@ export function Shell({ children, className }: ShellProps) {
         {/* Sticky under the header with a scroll area of its own: the page
             scrolls without taking the sidebar along, and the sidebar's end
             does not hand the wheel on to the page (overscroll-contain). */}
-        {!kiosk && (
+        {!kiosk && !paused && (
           <aside
             className="sticky flex w-60 shrink-0 flex-col self-start border-r border-border bg-brand-white"
             style={{ top: headerHeight, height: `calc(100dvh - ${headerHeight})` }}
@@ -112,7 +118,21 @@ export function Shell({ children, className }: ShellProps) {
           </aside>
         )}
 
-        <main className={cn("flex-1 p-6", className)}>{children}</main>
+        <main className={cn("flex-1 p-6", paused && "min-w-0", className)}>
+          {paused && (
+            <p
+              role="status"
+              data-testid="paused-readable-notice"
+              className="mb-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+            >
+              <span className="font-medium">{PAUSED_HEADLINE}</span> This view stays readable.{" "}
+              <Link href="/" className="font-medium underline underline-offset-2">
+                Back to the pause screen
+              </Link>
+            </p>
+          )}
+          {children}
+        </main>
       </div>
 
       {/* Kiosk exit — the only visible chrome in kiosk mode. A plain <a> (full

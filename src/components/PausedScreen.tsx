@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { CirclePause } from "lucide-react";
 import { PAUSED_HEADLINE, type BoxMode } from "@/lib/box-mode-shared";
 import { StartVssPanel } from "@/components/StartVssPanel";
@@ -11,7 +12,9 @@ import { StartVssPanel } from "@/components/StartVssPanel";
  * expected failures, the console becomes this one screen — the pause, the way
  * back (Start VSS), and when the switch happened. Shell renders it instead of
  * the page; the kiosk keeps its own full-screen notice (BoxModeBanner), which
- * offers no button because the kiosk guard refuses the request.
+ * offers no button because the kiosk guard refuses the request. One link leads
+ * to the stored logs, the one view that stays readable meanwhile: they are most
+ * useful when the stack is stopped.
  *
  * The owner's rules: the UI never mentions the LLM nor the mode's name, and it
  * never links to the AI Factory — a person who needs it knows its address, and
@@ -43,6 +46,12 @@ export function PausedScreen({ boxMode }: { boxMode: BoxMode }) {
       </p>
       <StartVssPanel boxMode={boxMode} />
       {sinceText && <p className="text-xs text-muted-foreground">Since {sinceText}.</p>}
+      <Link
+        href="/logs?tab=stored"
+        className="text-sm font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground"
+      >
+        Read the stored logs
+      </Link>
     </div>
   );
 }
